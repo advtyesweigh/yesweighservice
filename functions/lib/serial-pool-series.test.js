@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { expandGatcPickerPool, expandSerialAllotmentPool } from './non-gatc-serial-allot.js';
+import {
+  expandGatcPickerPool,
+  expandSerialAllotmentPool,
+  retainAllottedSerialsOnLines,
+} from './non-gatc-serial-allot.js';
 
 test('YJ filed under 50 kg GATC is offered on an SL line', () => {
   const pool = expandGatcPickerPool([
@@ -22,6 +26,32 @@ test('50 kg lines do not receive an unbound YJ bank', () => {
   ], { sku: 'SCALE50' }, 'gatc_50kg');
   assert.equal(pool.includes('YJ00001'), false);
   assert.equal(pool.includes('Y20001'), true);
+});
+
+test('Zoho description serials are not kept unless this platform allotted them', () => {
+  const lines = retainAllottedSerialsOnLines([
+    {
+      id: 'line-1',
+      description: 'Supplied in Dismantled Condition\nSerial Numbers: AS00084',
+      serialNumbers: ['AS00084'],
+    },
+  ], []);
+  assert.deepEqual(lines[0].serialNumbers, []);
+  assert.equal(String(lines[0].description).includes('AS00084'), false);
+  assert.match(lines[0].description, /Dismantled Condition/);
+});
+
+test('an allotted serial stays on the line and a Zoho-only serial does not', () => {
+  const lines = retainAllottedSerialsOnLines([
+    {
+      id: 'line-1',
+      description: 'Serial Numbers: AS00084, AS00085',
+      serialNumbers: ['AS00084', 'AS00085'],
+    },
+  ], ['AS00085']);
+  assert.deepEqual(lines[0].serialNumbers, ['AS00085']);
+  assert.match(lines[0].description, /AS00085/);
+  assert.equal(String(lines[0].description).includes('AS00084'), false);
 });
 
 test('non-GATC pool keeps a product YJ lot ahead of the shared X tank', () => {

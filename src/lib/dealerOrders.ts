@@ -13,12 +13,10 @@ export function dealerOrderErrorMessage(err: unknown): string {
     const message = 'message' in err ? String((err as { message: string }).message) : '';
     const cleaned = message.replace(/^Firebase:\s*/i, '').replace(/\s*\([^)]*\)\s*$/, '');
     if (/not authorized to perform this operation|access denied/i.test(cleaned)) {
-      if (/Zoho Inventory refused|Zoho rejected/i.test(cleaned)) return cleaned;
+      if (/Zoho Inventory refused|Zoho rejected|Zoho will not let/i.test(cleaned)) return cleaned;
       return (
-        'Zoho Inventory refused this sales order. '
-        + 'YesOne retried with each item’s own Zoho warehouse and without a warehouse on items Zoho does not stock. '
-        + 'Confirm the customer is active, the product is active and available for sale, '
-        + 'and the connected Zoho user can create sales orders. '
+        'Zoho will not let YesOne open this customer, so the new address and the sales order were refused. '
+        + 'In Zoho Inventory, give the user connected to YesOne access to this customer, then try again. '
         + (cleaned ? `Zoho: ${cleaned}` : '')
       );
     }

@@ -2,7 +2,8 @@
  * Zoho Inventory purchase bills → Firestore mirror (goods receipts).
  * Pattern mirrors purchase-order-sync / invoice-sync; docs live at goodsReceipts/{id}.
  * New bills are pulled as drafts (Scheduled). After ops marks received, the bill is
- * approved to Open in Zoho and kept on the mirror (open/paid). Void/cancelled drop.
+ * approved to Open in Zoho and kept on the mirror (open/paid). A bill opened in
+ * Zoho outside that receive flow is dropped. Void/cancelled drop.
  * Software-only bills (HSN / Software keys / Sanoft) are not mirrored.
  */
 import { getApp } from 'firebase-admin/app';
@@ -166,7 +167,7 @@ async function fetchBillsListPage(accessToken, orgId, page, options = {}) {
   url.searchParams.set('page', String(page));
   url.searchParams.set('per_page', '200');
   if (!options.unfiltered) {
-    // Nightly/org pull only discovers unopened bills. Open/paid stay if already mirrored.
+    // Nightly/org pull only discovers unopened bills. Open/paid stay only after ops receive.
     // Books UI "Draft" includes API `draft` and `pending` (approval). filter_by matches the UI.
     url.searchParams.set('status', options.status ?? 'draft');
     url.searchParams.set('filter_by', options.filterBy ?? 'Status.Draft');
@@ -394,11 +395,62 @@ export async function syncRecentDraftGoodsReceipts(secrets, orgId, options = {})
     }
   }
 
+  const recheck = await dropMirroredBillsNoLongerDraft(accessToken, organizationId);
+  dropped += recheck.dropped;
+  failed += recheck.failed;
+
   console.log(
     `Recent draft goods receipts: listed=${bills.length} missing=${missing.length} `
-    + `newlyPulled=${newlyPulled} dropped=${dropped} failed=${failed}.`,
+    + `newlyPulled=${newlyPulled} dropped=${dropped} failed=${failed} `
+    + `rechecked=${recheck.checked}.`,
   );
   return { listed: bills.length, missing: missing.length, newlyPulled, dropped, failed };
+}
+
+/**
+ * Firestore still says draft after someone opened the bill in Zoho (webhook miss).
+ * Recheck a few each run and drop any that are no longer unopened, unless ops
+ * already received them here.
+ */
+async function dropMirroredBillsNoLongerDraft(accessToken, orgId, options = {}) {
+  const limit = Math.min(20, Math.max(1, Number(options.maxChecks) || 8));
+  const db = getFirestore();
+  const snaps = await Promise.all([
+    db.collection(COLLECTION).where('status', '==', 'draft').limit(limit).get(),
+    db.collection(COLLECTION).where('status', '==', 'pending').limit(limit).get(),
+    db.collection(COLLECTION).where('status', '==', 'pending_approval').limit(limit).get(),
+  ]);
+  let checked = 0;
+  let dropped = 0;
+  let failed = 0;
+  const seen = new Set();
+  for (const docSnap of snaps.flatMap(snap => snap.docs)) {
+    if (seen.has(docSnap.id) || checked >= limit) continue;
+    seen.add(docSnap.id);
+    const data = docSnap.data() || {};
+    if (wasReceivedByOps(data)) continue;
+    checked += 1;
+    try {
+      const raw = await zohoCallWithRetry(
+        () => fetchBillRaw(accessToken, orgId, docSnap.id),
+        `bill ${docSnap.id} draft recheck`,
+      );
+      await sleep(DETAIL_PULL_DELAY_MS);
+      if (!raw || !isDraftBillStatus(raw.status)) {
+        console.log(
+          `Goods receipt drop ${docSnap.id} ${data.billNumber || ''} `
+          + `status=${raw?.status || 'missing'} (opened outside goods receipt).`,
+        );
+        await removeGoodsReceiptDoc(docSnap.id);
+        dropped += 1;
+      }
+    } catch (err) {
+      failed += 1;
+      console.warn(`Draft recheck ${docSnap.id} failed:`, err?.message ?? err);
+      if (err?.code === 'RATE_LIMITED') break;
+    }
+  }
+  return { checked, dropped, failed };
 }
 
 function normalizeBillStatus(status) {
@@ -411,14 +463,20 @@ function isDraftBillStatus(status) {
   return key === 'draft' || key === 'pending' || key === 'pending_approval' || key === '';
 }
 
-/** Bills ops has already received — keep on the goods-receipt mirror. */
+/** Open/paid after our receive flow. Drafts are not "kept" — they are the only new pulls. */
 function isKeptBillStatus(status) {
   const key = normalizeBillStatus(status);
-  return isDraftBillStatus(key)
-    || key === 'open'
+  return key === 'open'
     || key === 'paid'
     || key === 'partially_paid'
     || key === 'overdue';
+}
+
+/** Ops started or finished receive. Manual Open in Zoho has neither stamp. */
+function wasReceivedByOps(existing) {
+  if (!existing) return false;
+  if (isoFromUnknown(existing.opsReceivedAt)) return true;
+  return Boolean(existing.opsReceivingAt);
 }
 
 function alreadyOpenMessage(message) {
@@ -814,12 +872,13 @@ async function upsertGoodsReceiptFromRaw(raw) {
     mapped.purchaseOrderNumber = existing.purchaseOrderNumber;
   }
 
-  // New bills: unopened only (draft / pending). Already-mirrored stay after ops opens them.
+  // New bills: unopened only (draft / pending). Open/paid stay only after ops receive.
+  // A bill moved to Open in Zoho by hand is removed.
   if (!isDraftBillStatus(mapped.status)) {
-    if (!existing || !isKeptBillStatus(mapped.status)) {
+    if (!wasReceivedByOps(existing) || !isKeptBillStatus(mapped.status)) {
       console.warn(
         `Goods receipt drop ${mapped.id} ${mapped.billNumber || ''} `
-        + `status=${mapped.status} (not unopened, not already mirrored).`,
+        + `status=${mapped.status} (not a draft, not received here).`,
       );
       await removeGoodsReceiptDoc(mapped.id);
       return { id: mapped.id, goodsReceiptCategory: null, dropped: true, dropReason: 'status' };
@@ -1560,8 +1619,15 @@ export async function markGoodsReceiptReceived(secrets, orgId, {
     : toIstDateKey(receivedAt);
 
   if (stillDraft) {
-    await setBillDateInZoho(accessToken, organizationId, id, receivedDate);
-    await approveBillInZoho(accessToken, organizationId, id);
+    // Stamp before Zoho Open so a webhook for that Open does not drop the bill.
+    await ref.set({ opsReceivingAt: FieldValue.serverTimestamp() }, { merge: true });
+    try {
+      await setBillDateInZoho(accessToken, organizationId, id, receivedDate);
+      await approveBillInZoho(accessToken, organizationId, id);
+    } catch (openErr) {
+      await ref.set({ opsReceivingAt: FieldValue.delete() }, { merge: true }).catch(() => {});
+      throw openErr;
+    }
     const receivedLabel = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Kolkata',
       day: '2-digit',
@@ -1582,6 +1648,7 @@ export async function markGoodsReceiptReceived(secrets, orgId, {
   const raw = await fetchBillRaw(accessToken, organizationId, id);
   if (!raw) throw new Error('Goods receipt not found in Zoho.');
   if (!isKeptBillStatus(raw.status) || isDraftBillStatus(raw.status)) {
+    await ref.set({ opsReceivingAt: FieldValue.delete() }, { merge: true }).catch(() => {});
     console.error(
       `Zoho bill ${id} still ${raw.status} after open attempt.`,
     );
@@ -1589,24 +1656,25 @@ export async function markGoodsReceiptReceived(secrets, orgId, {
       `Zoho did not open this bill (still ${String(raw.status || 'draft')}).`,
     );
   }
-  const upserted = await upsertGoodsReceiptFromRaw(raw);
-  if (upserted?.dropped) {
-    throw new Error('Could not keep this bill after opening it in Zoho.');
-  }
-
   const status = String(raw.status ?? 'open');
   const purchaseOrderNumber = linkedPurchaseOrderNumber(raw)
     || data.purchaseOrderNumber
     || data.referenceNumber
     || null;
+  // Write the receive stamp before upsert. Upsert keeps Open bills only when this is set.
   await ref.set({
     status,
     receivedDate,
     opsReceivedAt,
+    opsReceivingAt: FieldValue.delete(),
     purchaseOrderNumber,
     opsReceivedByUid: data.opsReceivedByUid ?? markedByUid ?? null,
     opsReceivedByName: data.opsReceivedByName ?? markedByName ?? null,
   }, { merge: true });
+  const upserted = await upsertGoodsReceiptFromRaw(raw);
+  if (upserted?.dropped) {
+    throw new Error('Could not keep this bill after opening it in Zoho.');
+  }
 
   const serialAllotment = await applyPurchaseOrderSerialsOnGoodsReceipt({
     goodsReceiptId: id,

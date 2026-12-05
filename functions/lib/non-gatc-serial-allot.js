@@ -1,8 +1,10 @@
 /**
  * Non-GATC (dismantled) serials: warehouse picks unused serials from the
  * Settings → Serial numbers `non_gatc` pool. Invoice create/sync does not
- * auto-allot. Eligible: HSN 84238190 / 84238290 / 84231000 and not GATC-stamped.
- * Allot / unlink also PUT the Zoho invoice (line description).
+ * auto-allot. A Zoho description or serial_numbers value is not an allotment
+ * and is dropped on sync unless this platform allotted it.
+ * Eligible: HSN 84238190 / 84238290 / 84231000 and not GATC-stamped.
+ * Allot / unlink also PUT the Zoho invoice (line description + serial_numbers).
  */
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import {
@@ -237,7 +239,7 @@ export async function reattachPreservedSerialsToLines({
   invoiceNumber,
   nonGatcAllocatedSerials,
   gatcStampedAllocatedSerials,
-  yesgatcLinks,
+  suppressedSerials,
 } = {}) {
   let next = mergePreservedLineSerials(lines, previousLines);
   const orphans = [];
@@ -247,11 +249,7 @@ export async function reattachPreservedSerialsToLines({
   for (const serial of uniqueSerials(gatcStampedAllocatedSerials)) {
     orphans.push({ serial, kind: 'gatc' });
   }
-  for (const link of Array.isArray(yesgatcLinks) ? yesgatcLinks : []) {
-    if (str(link?.serialNumber)) {
-      orphans.push({ serial: str(link.serialNumber), kind: 'gatc' });
-    }
-  }
+  // yesgatcLinks include quantity-fill certificates. Those are not allotments.
   const iid = str(invoiceId);
   if (iid) {
     const db = getFirestore();
@@ -282,7 +280,8 @@ export async function reattachPreservedSerialsToLines({
     }
   }
   next = assignOrphanSerials(next, orphans);
-  return next;
+  next = retainAllottedSerialsOnLines(next, orphans.map(row => row?.serial));
+  return stripReleasedSerials(next, suppressedSerials);
 }
 
 export async function healInvoiceSerialsOnDocument({ customerId, invoiceId } = {}) {
@@ -295,6 +294,23 @@ export async function healInvoiceSerialsOnDocument({ customerId, invoiceId } = {
   if (!snap.exists) throw new Error('Invoice not found.');
   const data = snap.data() || {};
   const previous = Array.isArray(data.lineItems) ? data.lineItems : [];
+  let yesgatcLinks = data.yesgatcLinks;
+  try {
+    const { detachQuantityFillLinks } = await import('./yesgatc-ov-invoice-qty-link.js');
+    const detached = await detachQuantityFillLinks({
+      customerId: cid,
+      invoiceId: iid,
+      invoiceNumber: data.invoiceNumber,
+      yesgatcLinks,
+      keepSerials: [
+        ...(Array.isArray(data.nonGatcAllocatedSerials) ? data.nonGatcAllocatedSerials : []),
+        ...(Array.isArray(data.gatcStampedAllocatedSerials) ? data.gatcStampedAllocatedSerials : []),
+      ],
+    });
+    yesgatcLinks = detached.yesgatcLinks;
+  } catch (err) {
+    console.warn(`detach quantity-fill links ${iid}:`, err?.message ?? err);
+  }
   const lineItems = await reattachPreservedSerialsToLines({
     lines: previous,
     previousLines: previous,
@@ -302,7 +318,8 @@ export async function healInvoiceSerialsOnDocument({ customerId, invoiceId } = {
     invoiceNumber: str(data.invoiceNumber),
     nonGatcAllocatedSerials: data.nonGatcAllocatedSerials,
     gatcStampedAllocatedSerials: data.gatcStampedAllocatedSerials,
-    yesgatcLinks: data.yesgatcLinks,
+    yesgatcLinks,
+    suppressedSerials: data.suppressedSerials,
   });
   const before = previous.map(line => `${str(line.id)}:${serialsOnLine(line).join(',')}`).join('|');
   const after = lineItems.map(line => `${str(line.id)}:${serialsOnLine(line).join(',')}`).join('|');
@@ -770,20 +787,33 @@ function stripReleasedSerials(lines, releasedKeys) {
   const keys = new Set((releasedKeys || []).map(compactSerialKey));
   if (!keys.size) return Array.isArray(lines) ? lines : [];
   return (Array.isArray(lines) ? lines : []).map(line => {
-    const serials = uniqueSerials(line?.serialNumbers).filter(serial => !keys.has(compactSerialKey(serial)));
+    const serials = serialsOnLine(line).filter(serial => !keys.has(compactSerialKey(serial)));
     return applySerialsToLine(line, serials);
   });
 }
 
-function isMachineScaleLine(line) {
-  return MACHINE_HSN.has(hsnDigits(line?.hsn));
+/** Drop Zoho-imported serials. Keep only serials this platform allotted. */
+export function retainAllottedSerialsOnLines(lines, allottedSerials) {
+  const allowed = new Set(uniqueSerials(allottedSerials).map(compactSerialKey));
+  return (Array.isArray(lines) ? lines : []).map(line => {
+    const kept = serialsOnLine(line).filter(serial => allowed.has(compactSerialKey(serial)));
+    const current = serialsOnLine(line);
+    if (
+      current.length === kept.length
+      && current.every((serial, index) => serial === kept[index])
+    ) {
+      return line;
+    }
+    return applySerialsToLine(line, kept);
+  });
 }
 
 function serialsByMachineLineId(lines) {
   const map = new Map();
   for (const line of Array.isArray(lines) ? lines : []) {
-    if (!isMachineScaleLine(line)) continue;
-    map.set(str(line.id), uniqueSerials(line.serialNumbers));
+    const id = str(line?.id);
+    if (!id) continue;
+    map.set(id, serialsOnLine(line));
   }
   return map;
 }
@@ -809,7 +839,11 @@ function lineItemsForInvoiceSerialPut(zohoInvoice, serialsByLineId) {
     }
     const key = str(item.line_item_id);
     if (serialsByLineId.has(key)) {
-      line.description = withSerialBlockOnDescription(item.description, serialsByLineId.get(key));
+      const serials = serialsByLineId.get(key) || [];
+      line.description = withSerialBlockOnDescription(item.description, serials);
+      if (Array.isArray(item.serial_numbers) || Array.isArray(item.serial_number_details)) {
+        line.serial_numbers = serials;
+      }
     } else if (item.description) {
       line.description = item.description;
     }
@@ -1194,9 +1228,14 @@ export async function applyNonGatcSerialAllotmentOnInvoice({
   ]);
 
   if (allotted) {
+    const allottedKeys = new Set(newAllocations.map(row => compactSerialKey(row.serial)));
+    const suppressedSerials = uniqueSerials(data.suppressedSerials).filter(
+      serial => !allottedKeys.has(compactSerialKey(serial)),
+    );
     await invoiceRef.set({
       lineItems: nextLines,
       nonGatcAllocatedSerials: allocatedSerials,
+      suppressedSerials,
       nonGatcSerialAllottedAt: FieldValue.serverTimestamp(),
       nonGatcSerialAllottedBy: str(actorName) || 'YESWEIGH',
       ...(rc ? {
@@ -1270,8 +1309,8 @@ export async function unlinkNonGatcSerialsFromInvoice({
   const toRelease = [];
   for (const line of lines) {
     if (targetLineId && str(line.id) !== targetLineId) continue;
-    if (!isNonGatcSerialEligibleLine(line) && !uniqueSerials(line?.serialNumbers).length) continue;
-    for (const serial of uniqueSerials(line?.serialNumbers)) {
+    if (!isNonGatcSerialEligibleLine(line) && !serialsOnLine(line).length) continue;
+    for (const serial of serialsOnLine(line)) {
       if (onlyKeys.size && !onlyKeys.has(compactSerialKey(serial))) continue;
       toRelease.push(serial);
     }
@@ -1317,10 +1356,15 @@ export async function unlinkNonGatcSerialsFromInvoice({
   const remaining = uniqueSerials([
     ...(Array.isArray(data.nonGatcAllocatedSerials) ? data.nonGatcAllocatedSerials : []),
   ]).filter(serial => !releasedKeys.has(compactSerialKey(serial)));
+  const suppressedSerials = uniqueSerials([
+    ...(Array.isArray(data.suppressedSerials) ? data.suppressedSerials : []),
+    ...released,
+  ]);
 
   await invoiceRef.set({
     lineItems: nextLines,
     nonGatcAllocatedSerials: remaining,
+    suppressedSerials,
     nonGatcSerialAllottedAt: remaining.length ? data.nonGatcSerialAllottedAt ?? null : null,
     nonGatcSerialAllottedBy: remaining.length
       ? data.nonGatcSerialAllottedBy ?? (str(actorName) || 'YESWEIGH')
@@ -1331,6 +1375,20 @@ export async function unlinkNonGatcSerialsFromInvoice({
     yesgatcRcName: null,
     yesgatcRcPushError: null,
   }, { merge: true });
+
+  try {
+    const { detachQuantityFillLinks } = await import('./yesgatc-ov-invoice-qty-link.js');
+    await detachQuantityFillLinks({
+      customerId,
+      invoiceId,
+      invoiceNumber: data.invoiceNumber,
+      yesgatcLinks: data.yesgatcLinks,
+      serials: released,
+      keepSerials: remaining,
+    });
+  } catch (err) {
+    console.warn(`detach quantity-fill links ${invoiceId}:`, err?.message ?? err);
+  }
 
   const zoho = await pushSerialsToZohoInvoiceSafe({
     accessToken,

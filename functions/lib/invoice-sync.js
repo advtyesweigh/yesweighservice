@@ -785,18 +785,6 @@ export async function upsertInvoiceFromRaw(accessToken, orgId, invoiceRaw, optio
       if (existing.voidedByName) doc.voidedByName = existing.voidedByName;
       if (existing.voidReason) doc.voidReason = existing.voidReason;
     }
-    if (Array.isArray(doc.lineItems)) {
-      const { reattachPreservedSerialsToLines } = await import('./non-gatc-serial-allot.js');
-      doc.lineItems = await reattachPreservedSerialsToLines({
-        lines: doc.lineItems,
-        previousLines: existing.lineItems,
-        invoiceId,
-        invoiceNumber: doc.invoiceNumber || existing.invoiceNumber,
-        nonGatcAllocatedSerials: existing.nonGatcAllocatedSerials,
-        gatcStampedAllocatedSerials: existing.gatcStampedAllocatedSerials,
-        yesgatcLinks: existing.yesgatcLinks,
-      });
-    }
     if (Array.isArray(existing.nonGatcAllocatedSerials) && existing.nonGatcAllocatedSerials.length) {
       doc.nonGatcAllocatedSerials = existing.nonGatcAllocatedSerials;
       if (existing.nonGatcSerialAllottedAt) doc.nonGatcSerialAllottedAt = existing.nonGatcSerialAllottedAt;
@@ -815,6 +803,20 @@ export async function upsertInvoiceFromRaw(accessToken, orgId, invoiceRaw, optio
       doc.yesgatcLinks = existing.yesgatcLinks;
       if (existing.yesgatcLinkedAt) doc.yesgatcLinkedAt = existing.yesgatcLinkedAt;
     }
+  }
+
+  if (Array.isArray(doc.lineItems)) {
+    const { reattachPreservedSerialsToLines } = await import('./non-gatc-serial-allot.js');
+    doc.lineItems = await reattachPreservedSerialsToLines({
+      lines: doc.lineItems,
+      previousLines: existing?.lineItems,
+      invoiceId,
+      invoiceNumber: doc.invoiceNumber || existing?.invoiceNumber,
+      nonGatcAllocatedSerials: existing?.nonGatcAllocatedSerials,
+      gatcStampedAllocatedSerials: existing?.gatcStampedAllocatedSerials,
+      yesgatcLinks: existing?.yesgatcLinks,
+      suppressedSerials: existing?.suppressedSerials,
+    });
   }
 
   await invoicesCollection(customerId).doc(invoiceId).set(doc, { merge: true });

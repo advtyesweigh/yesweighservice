@@ -2518,6 +2518,58 @@ export async function fetchAdminCustomerLocations(
   return map;
 }
 
+function compactSerialKey(value: unknown): string {
+  return String(value ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+/** Serials this platform allotted. Zoho description text is not an allotment. */
+function allottedSerialKeySet(data: DocumentData): Set<string> {
+  const keys = new Set<string>();
+  const add = (value: unknown) => {
+    const key = compactSerialKey(value);
+    if (key) keys.add(key);
+  };
+  if (Array.isArray(data.nonGatcAllocatedSerials)) {
+    for (const serial of data.nonGatcAllocatedSerials) add(serial);
+  }
+  if (Array.isArray(data.gatcStampedAllocatedSerials)) {
+    for (const serial of data.gatcStampedAllocatedSerials) add(serial);
+  }
+  return keys;
+}
+
+const SERIAL_BLOCK_RE = /\n*[ \t]*serial\s*numbers?\s*:[^\n]*/gi;
+
+function descriptionKeepingAllottedSerials(
+  description: string | null,
+  allotted: Set<string>,
+): string | null {
+  if (!description) return null;
+  const next = description.replace(SERIAL_BLOCK_RE, block => {
+    const body = block.slice(block.indexOf(':') + 1);
+    const kept = body.split(/[,;]+/).map(part => part.trim()).filter(part => {
+      const key = compactSerialKey(part);
+      return Boolean(key) && allotted.has(key);
+    });
+    return kept.length ? `\nSerial Numbers: ${kept.join(', ')}` : '';
+  }).trim();
+  return next || null;
+}
+
+function lineWithoutUnallottedSerials(
+  line: DealerInvoiceLineItem,
+  allotted: Set<string>,
+): DealerInvoiceLineItem {
+  const serialNumbers = (line.serialNumbers ?? []).filter(serial => allotted.has(compactSerialKey(serial)));
+  const description = descriptionKeepingAllottedSerials(line.description ?? null, allotted);
+  if (!serialNumbers.length) {
+    const next = { ...line, description };
+    delete next.serialNumbers;
+    return next;
+  }
+  return { ...line, description, serialNumbers };
+}
+
 function mapAdminInvoiceSerialNumbers(raw: Record<string, unknown>): string[] {
   const serials: string[] = [];
   if (Array.isArray(raw.serialNumbers)) {
@@ -2567,6 +2619,7 @@ function mapAdminInvoiceLineItem(raw: Record<string, unknown>): DealerInvoiceLin
 export function mapAdminInvoiceDetail(
   invoiceId: string,
   data: DocumentData,
+  allottedSerials: Set<string> = allottedSerialKeySet(data),
 ): DealerInvoiceDetail {
   const sparePackaging = Array.isArray(data.sparePackaging)
     ? data.sparePackaging
@@ -2618,7 +2671,10 @@ export function mapAdminInvoiceDetail(
     shippingAddress: data.shippingAddress ? String(data.shippingAddress) : null,
     billingAddress: data.billingAddress ? String(data.billingAddress) : null,
     lineItems: Array.isArray(data.lineItems)
-      ? data.lineItems.map(item => mapAdminInvoiceLineItem(item as Record<string, unknown>))
+      ? data.lineItems.map(item => lineWithoutUnallottedSerials(
+        mapAdminInvoiceLineItem(item as Record<string, unknown>),
+        allottedSerials,
+      ))
       : [],
     customerPickup: mapInvoiceCustomerPickupField(data.customerPickup, data.customerPickupMarkedAt),
     manualDelivery: mapInvoiceManualDelivery(data.manualDelivery, data.manualDeliveredAt),
@@ -2687,14 +2743,15 @@ export async function fetchAdminInvoiceDetail(
     throw new Error('Invoice not found.');
   }
   const data = snap.data();
-  let detail = mapAdminInvoiceDetail(invoiceId, data);
+  const allottedSerials = allottedSerialKeySet(data);
+  let detail = mapAdminInvoiceDetail(invoiceId, data, allottedSerials);
   if (invoiceNeedsMandatorySerials(detail.lineItems)) {
     try {
       const healed = await healInvoiceSerials({ customerId, invoiceId });
       if (healed.healed && healed.lineItems.length) {
         detail = {
           ...detail,
-          lineItems: healed.lineItems,
+          lineItems: healed.lineItems.map(item => lineWithoutUnallottedSerials(item, allottedSerials)),
         };
       }
     } catch {

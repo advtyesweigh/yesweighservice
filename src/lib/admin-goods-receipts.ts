@@ -371,10 +371,20 @@ export function isSoftwareExcludedGoodsReceipt(
   return isSoftwareOnlyInvoiceCategories(row.categories, row.goodsReceiptCategory);
 }
 
+function isUnopenedGoodsReceiptStatus(status: string | null | undefined): boolean {
+  const key = String(status ?? '').trim().toLowerCase().replace(/\s+/g, '_');
+  return key === 'draft' || key === 'pending' || key === 'pending_approval' || key === '';
+}
+
+/** Drafts, plus bills ops marked received. Opened in Zoho by hand are not listed. */
 function excludeSoftwareGoodsReceipts(
   rows: AdminFirestoreGoodsReceipt[],
 ): AdminFirestoreGoodsReceipt[] {
-  return rows.filter(row => !isSoftwareExcludedGoodsReceipt(row));
+  return rows.filter(row => {
+    if (isSoftwareExcludedGoodsReceipt(row)) return false;
+    if (hasGoodsReceiptDate(row.opsReceivedAt)) return true;
+    return isUnopenedGoodsReceiptStatus(row.status);
+  });
 }
 
 export function countAdminGoodsReceiptsByShipment(

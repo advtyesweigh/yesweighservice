@@ -1,9 +1,16 @@
 /**
- * Fill remaining GATC OV certificates onto RC-linked dealer invoices by HSN machine qty.
- * Serial-number matches are left alone; this only assigns unlinked OVs.
+ * Quantity-fill used to stick the next free OV certificate on any machine
+ * invoice slot. That painted serials the warehouse never allotted, and Unlink
+ * could not remove them. New fills are off. Existing fills are detached when
+ * the invoice is opened or a serial is unlinked.
  */
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
-import { invoiceDateKey, invoiceFieldsFromLink } from './yesgatc-invoice-link.js';
+import {
+  invoiceDateKey,
+  invoiceFieldsFromLink,
+  serialLinkDocId,
+  YESGATC_SERIAL_LINKS,
+} from './yesgatc-invoice-link.js';
 
 const YESGATC_CERTIFICATES = 'yesgatcCertificates';
 const YESGATC_RC_DETAILS = 'yesgatcRcDetails';
@@ -414,168 +421,119 @@ async function writeAssignments(assigned) {
 
 /**
  * Assign unlinked OV certificates to open HSN machine slots on RC dealer invoices.
+ * Disabled: a free slot is not an allotted serial.
  */
 export async function linkYesGatcOvCertificatesByInvoiceQty({
   minDate = YESGATC_OV_INVOICE_MIN_DATE,
 } = {}) {
-  const startDate = str(minDate) || YESGATC_OV_INVOICE_MIN_DATE;
-  const { dealers, keyToRcIds, skipped } = await loadLinkedDealers();
-  const certs = await loadCertificates();
-  const occupiedByInvoiceId = new Map();
-  const unlinkedByRc = new Map();
-  let alreadyLinked = 0;
-  let unlinkedOv = 0;
-
-  for (const cert of certs) {
-    if (isVoidedCertificate(cert.data)) continue;
-    if (cert.invoiceNumber) {
-      alreadyLinked += 1;
-      if (cert.invoiceId && verificationKind(cert.data) === 'OV') {
-        occupiedByInvoiceId.set(cert.invoiceId, (occupiedByInvoiceId.get(cert.invoiceId) || 0) + 1);
-      }
-      continue;
-    }
-    if (verificationKind(cert.data) !== 'OV') continue;
-    const rcId = firstMatchingRcId(cert.data, keyToRcIds);
-    if (!rcId) continue;
-    unlinkedOv += 1;
-    const list = unlinkedByRc.get(rcId) ?? [];
-    list.push(cert);
-    unlinkedByRc.set(rcId, list);
-  }
-
-  const catalogCache = new Map();
-  const byDealer = [];
-  const assigned = [];
-  for (const dealer of dealers) {
-    const { customerId, invoices, slots } = await slotsForDealer({
-      dealer,
-      occupiedByInvoiceId,
-      minDate: startDate,
-      catalogCache,
-    });
-    const pool = (unlinkedByRc.get(dealer.rcId) ?? [])
-      .slice()
-      .sort((a, b) => certSortKey(a).localeCompare(certSortKey(b)));
-    const matches = fillInvoiceSlots(invoices, pool);
-    assigned.push(...matches);
-    byDealer.push({
-      rcId: dealer.rcId,
-      rcCode: dealer.rcCode,
-      dealerId: customerId || dealer.dealerId,
-      dealerName: dealer.dealerName,
-      unlinkedOv: pool.length,
-      openSlots: slots,
-      assigned: matches.length,
-    });
-  }
-
-  const written = await writeAssignments(assigned);
   return {
     ok: true,
-    minDate: startDate,
-    hsn: [...MACHINE_HSN],
-    dealers: dealers.length,
-    skippedUnlinkedRcs: skipped,
-    certificatesScanned: certs.length,
-    alreadyLinked,
-    unlinkedOv,
-    assigned: assigned.length,
-    written,
-    byDealer,
+    assigned: 0,
+    written: 0,
+    skipped: 'quantity_fill_disabled',
+    minDate: str(minDate) || YESGATC_OV_INVOICE_MIN_DATE,
   };
 }
 
-/**
- * After ingest: if an OV cert still has no invoice, fill the next open HSN slot.
- */
+/** Ingest must not attach a certificate just because an invoice has an open slot. */
 export async function attachOvQtyInvoiceToCertificateWrites(writes) {
-  const certWrites = writes.filter(row => row.path.startsWith(`${YESGATC_CERTIFICATES}/`));
-  if (!certWrites.length) return writes;
+  return Array.isArray(writes) ? writes : [];
+}
 
-  const db = getFirestore();
-  const pending = [];
-  for (const row of certWrites) {
-    if (str(row.data?.invoiceNumber)) continue;
-    if (verificationKind(row.data) !== 'OV') continue;
-    const certId = row.path.split('/')[1];
-    if (!certId) continue;
-    const existing = await db.doc(row.path).get();
-    if (str(existing.data()?.invoiceNumber)) continue;
-    pending.push({ row, certId, existing: existing.data() || {} });
+function compactSerialKey(value) {
+  return str(value).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function clearInvoiceFields() {
+  return {
+    invoiceId: null,
+    invoiceNumber: null,
+    invoiceDate: null,
+    invoiceCustomerId: null,
+    invoiceLinkedAt: null,
+    invoiceLinkSource: null,
+  };
+}
+
+async function certificatesForInvoice(db, invoiceId, invoiceNumber) {
+  const seen = new Map();
+  const queries = [];
+  if (str(invoiceId)) {
+    queries.push(db.collection(YESGATC_CERTIFICATES).where('invoiceId', '==', str(invoiceId)).get());
   }
-  if (!pending.length) return writes;
-
-  const { dealers, keyToRcIds } = await loadLinkedDealers();
-  const dealerByRcId = new Map(dealers.map(row => [row.rcId, row]));
-  const catalogCache = new Map();
-  const occupiedByInvoiceId = new Map();
-  const assigned = [];
-  const usedCertIds = new Set();
-  const slotsByRc = new Map();
-
-  for (const item of pending) {
-    const data = { ...item.existing, ...item.row.data };
-    const rcId = firstMatchingRcId(data, keyToRcIds);
-    const dealer = rcId ? dealerByRcId.get(rcId) : null;
-    if (!dealer) continue;
-    if (!slotsByRc.has(rcId)) {
-      const customerId = await resolveZohoCustomerId(dealer.dealerId);
-      const linked = customerId
-        ? await db.collection(YESGATC_CERTIFICATES)
-          .where('invoiceCustomerId', '==', customerId)
-          .get()
-          .catch(() => null)
-        : null;
-      if (linked) {
-        for (const doc of linked.docs) {
-          const invoiceId = str(doc.data()?.invoiceId);
-          if (!invoiceId) continue;
-          occupiedByInvoiceId.set(invoiceId, (occupiedByInvoiceId.get(invoiceId) || 0) + 1);
-        }
-      }
-      slotsByRc.set(rcId, await slotsForDealer({
-        dealer,
-        occupiedByInvoiceId,
-        minDate: YESGATC_OV_INVOICE_MIN_DATE,
-        catalogCache,
-      }));
+  if (str(invoiceNumber)) {
+    queries.push(db.collection(YESGATC_CERTIFICATES).where('invoiceNumber', '==', str(invoiceNumber)).get());
+  }
+  const snaps = await Promise.all(queries.map(q => q.catch(() => null)));
+  for (const snap of snaps) {
+    if (!snap) continue;
+    for (const doc of snap.docs) {
+      if (!seen.has(doc.id)) seen.set(doc.id, { id: doc.id, data: doc.data() || {} });
     }
-    const slotSet = slotsByRc.get(rcId);
-    const invoice = slotSet.invoices.find(row => row.remaining > 0);
-    if (!invoice) continue;
-    const cert = {
-      id: item.certId,
-      certificateNumber: str(item.row.data?.certificateNumber || item.existing.certificateNumber),
-      serialNumber: str(item.row.data?.serialNumber || item.existing.serialNumber),
-    };
-    if (usedCertIds.has(cert.id)) continue;
-    usedCertIds.add(cert.id);
-    assigned.push({ cert, invoice });
-    invoice.remaining -= 1;
-    Object.assign(item.row.data, invoiceFieldsFromLink({
-      invoiceId: invoice.invoiceId,
-      invoiceNumber: invoice.invoiceNumber,
-      invoiceDate: invoice.invoiceDate,
-      invoiceCustomerId: invoice.customerId,
-    }), { invoiceLinkSource: 'ov_qty' });
   }
+  return [...seen.values()];
+}
 
-  if (!assigned.length) return writes;
-  const extra = [];
-  const invoicePatches = new Map();
-  for (const { cert, invoice } of assigned) {
-    const path = `zohoCustomers/${invoice.customerId}/invoices/${invoice.invoiceId}`;
-    const list = invoicePatches.get(path) || [];
-    list.push({
-      certificateId: cert.id,
-      certificateNumber: cert.certificateNumber,
-      serialNumber: cert.serialNumber,
-    });
-    invoicePatches.set(path, list);
+/** Drop quantity-fill certificate links. Real allotments are left in place. */
+export async function detachQuantityFillLinks({
+  customerId,
+  invoiceId,
+  invoiceNumber,
+  yesgatcLinks,
+  serials,
+  keepSerials,
+} = {}) {
+  const links = Array.isArray(yesgatcLinks) ? yesgatcLinks : [];
+  const db = getFirestore();
+  const certs = await certificatesForInvoice(db, invoiceId, invoiceNumber);
+  const only = new Set((Array.isArray(serials) ? serials : []).map(compactSerialKey).filter(Boolean));
+  const keep = new Set((Array.isArray(keepSerials) ? keepSerials : []).map(compactSerialKey).filter(Boolean));
+  const toClear = certs.filter(cert => {
+    if (str(cert.data?.invoiceLinkSource) !== 'ov_qty') return false;
+    const key = compactSerialKey(cert.data?.serialNumber);
+    if (!key || keep.has(key)) return false;
+    if (only.size && !only.has(key)) return false;
+    return true;
+  });
+  if (!toClear.length) {
+    return { yesgatcLinks: links, detached: 0, changed: false };
   }
-  for (const [path, certs] of invoicePatches) {
-    extra.push(await mergeInvoiceGatcLinks(path, certs));
+  const clearIds = new Set(toClear.map(cert => cert.id));
+  const clearKeys = new Set(toClear.map(cert => compactSerialKey(cert.data?.serialNumber)).filter(Boolean));
+  const remaining = links.filter(row => {
+    if (!row || typeof row !== 'object') return false;
+    if (clearIds.has(str(row.certificateId))) return false;
+    return !clearKeys.has(compactSerialKey(row.serialNumber));
+  });
+  let batch = db.batch();
+  let count = 0;
+  const commit = async () => {
+    if (!count) return;
+    await batch.commit();
+    batch = db.batch();
+    count = 0;
+  };
+  for (const cert of toClear) {
+    batch.set(db.collection(YESGATC_CERTIFICATES).doc(cert.id), clearInvoiceFields(), { merge: true });
+    count += 1;
+    const serial = str(cert.data?.serialNumber);
+    const linkId = serialLinkDocId(serial);
+    if (linkId) {
+      batch.delete(db.collection(YESGATC_SERIAL_LINKS).doc(linkId));
+      count += 1;
+    }
+    if (count >= 400) await commit();
   }
-  return extra.length ? [...writes, ...extra] : writes;
+  const path = str(customerId) && str(invoiceId)
+    ? `zohoCustomers/${str(customerId)}/invoices/${str(invoiceId)}`
+    : '';
+  if (path) {
+    batch.set(db.doc(path), {
+      yesgatcLinks: remaining,
+      yesgatcLinkedAt: remaining.length ? FieldValue.serverTimestamp() : null,
+    }, { merge: true });
+    count += 1;
+  }
+  await commit();
+  return { yesgatcLinks: remaining, detached: toClear.length, changed: true };
 }

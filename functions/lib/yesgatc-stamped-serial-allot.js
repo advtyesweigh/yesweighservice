@@ -421,6 +421,7 @@ async function findCertificateBySerial(db, serial) {
 export async function gatcSerialsLinkedToInvoice(db, { invoiceId, invoiceNumber }) {
   const linked = await findCertificatesForInvoice(db, { invoiceId, invoiceNumber });
   return linked
+    .filter(cert => str(cert.data?.invoiceLinkSource) !== 'ov_qty')
     .map(cert => ({
       serial: str(cert.data?.serialNumber),
       itemId: str(cert.data?.productId || cert.data?.itemId),
@@ -707,6 +708,9 @@ export async function allotGatcStampedSerialsToInvoice({
       yesgatcLinks: [...linkMap.values()],
       yesgatcLinkedAt: FieldValue.serverTimestamp(),
       gatcStampedAllocatedSerials: allocated,
+      suppressedSerials: uniqueSerials(data.suppressedSerials).filter(serial => (
+        !serials.some(item => compactSerialKey(item) === compactSerialKey(serial))
+      )),
       gatcStampedSerialAllottedAt: FieldValue.serverTimestamp(),
       gatcStampedSerialAllottedBy: str(actorName) || 'YESWEIGH',
     },
@@ -813,9 +817,15 @@ export async function unlinkGatcStampedSerialsFromInvoice({
     ...(Array.isArray(data.gatcStampedAllocatedSerials) ? data.gatcStampedAllocatedSerials : []),
   ]).filter(serial => !result.releasedKeys.has(compactSerialKey(serial)));
 
+  const suppressedSerials = uniqueSerials([
+    ...(Array.isArray(data.suppressedSerials) ? data.suppressedSerials : []),
+    ...result.releasedSerials,
+  ]);
+
   await invoiceRef.set({
     lineItems: result.lineItems,
     gatcStampedAllocatedSerials: remaining,
+    suppressedSerials,
     gatcStampedSerialAllottedAt: remaining.length ? data.gatcStampedSerialAllottedAt ?? null : null,
     gatcStampedSerialAllottedBy: remaining.length
       ? data.gatcStampedSerialAllottedBy ?? (str(actorName) || 'YESWEIGH')
@@ -856,6 +866,7 @@ async function releaseGatcStampedSerials({ data, lines, lineId, invoicePath, ser
   const targetId = str(lineId);
   const onlyKeys = new Set(uniqueSerials(serials).map(compactSerialKey));
   const serialKeys = new Set();
+  const releasedSerials = [];
   for (const line of lines) {
     if (targetId && str(line.id) !== targetId) continue;
     if (!isGatcStampedSerialEligibleLine(line)) continue;
@@ -863,6 +874,7 @@ async function releaseGatcStampedSerials({ data, lines, lineId, invoicePath, ser
       const key = compactSerialKey(serial);
       if (onlyKeys.size && !onlyKeys.has(key)) continue;
       serialKeys.add(key);
+      releasedSerials.push(serial);
     }
   }
 
@@ -893,6 +905,7 @@ async function releaseGatcStampedSerials({ data, lines, lineId, invoicePath, ser
     lineItems: nextLines,
     released: toClear.length || serialKeys.size,
     releasedKeys: serialKeys,
+    releasedSerials,
   };
 }
 
