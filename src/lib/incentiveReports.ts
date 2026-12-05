@@ -61,7 +61,8 @@ export type IncentiveKamId =
   | 'namratha'
   | 'saritha'
   | 'supriya'
-  | 'shibin';
+  | 'shibin'
+  | 'farook';
 
 export type IncentiveKamOption = {
   id: IncentiveKamId;
@@ -69,6 +70,8 @@ export type IncentiveKamOption = {
   salespersonIds: string[];
   nameTokens: string[];
   spareOnly: boolean;
+  /** 3.5% of rate-card sales above target. No 30% upsale share. */
+  flatRateCardOnly?: boolean;
 };
 
 export const INCENTIVE_KAMS: IncentiveKamOption[] = [
@@ -113,8 +116,22 @@ export const INCENTIVE_KAMS: IncentiveKamOption[] = [
     salespersonIds: [SHIBIN_SALESPERSON_ID],
     nameTokens: ['shibin'],
     spareOnly: false,
+    flatRateCardOnly: true,
+  },
+  {
+    id: 'farook',
+    label: 'Farook',
+    salespersonIds: ['99381000036030137'],
+    nameTokens: ['farook', 'farooq'],
+    spareOnly: false,
+    flatRateCardOnly: true,
   },
 ];
+
+export function incentiveKamUsesFlatRateCard(kamId: IncentiveKamId | null | undefined): boolean {
+  if (!kamId) return false;
+  return INCENTIVE_KAMS.some(kam => kam.id === kamId && kam.flatRateCardOnly === true);
+}
 
 export type IncentivePriceAdjust = 'discount' | 'hike' | null;
 

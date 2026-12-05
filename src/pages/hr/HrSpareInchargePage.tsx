@@ -337,7 +337,6 @@ export const HrSpareInchargePage: React.FC<HrSpareInchargePageProps> = ({ basePa
   }, [open]);
 
   const assignedIds = useMemo(() => new Set(members.map(m => m.uid)), [members]);
-  const currentIncharge = members[0] ?? null;
   const eligibleByUid = useMemo(() => {
     const map = new Map<string, UserRecord>();
     for (const row of eligible) map.set(row.uid, row);
@@ -361,16 +360,6 @@ export const HrSpareInchargePage: React.FC<HrSpareInchargePageProps> = ({ basePa
 
   const addMember = async (row: UserRecord) => {
     if (saving || assignedIds.has(row.uid)) return;
-    if (currentIncharge) {
-      const ok = await confirm({
-        title: 'Replace spare incharge?',
-        message:
-          `${currentIncharge.displayName} is currently spare incharge. `
-          + `Replace them with ${row.displayName}?`,
-        confirmLabel: 'Replace',
-      });
-      if (!ok) return;
-    }
     setSaving(true);
     setError('');
     try {
@@ -418,8 +407,7 @@ export const HrSpareInchargePage: React.FC<HrSpareInchargePageProps> = ({ basePa
               Spare Incharge
             </h3>
             <p className="text-muted text-sm">
-              Only one spare incharge at a time. Shows their primary Zoho salesperson,
-              or lets you link one if missing.
+              More than one spare incharge can be assigned. Each row shows their primary Zoho salesperson.
             </p>
           </div>
           <button
@@ -436,7 +424,7 @@ export const HrSpareInchargePage: React.FC<HrSpareInchargePageProps> = ({ basePa
 
         <div className="hr-spare-incharge__assign" ref={rootRef}>
           <label className="hr-spare-incharge__label" htmlFor="spare-incharge-search">
-            {currentIncharge ? 'Replace spare incharge' : 'Assign spare incharge'}
+            Add spare incharge
           </label>
           <div className={`hr-spare-incharge__search${showOptions ? ' is-open' : ''}`}>
             <Search size={16} aria-hidden className="hr-spare-incharge__search-icon" />
@@ -530,7 +518,7 @@ export const HrSpareInchargePage: React.FC<HrSpareInchargePageProps> = ({ basePa
 
         {loading ? (
           <p className="text-muted text-sm">Loading…</p>
-        ) : !currentIncharge ? (
+        ) : members.length === 0 ? (
           <p className="text-muted text-sm">No spare incharge assigned yet.</p>
         ) : (
           <div className="hr-spare-incharge__roster">
@@ -545,19 +533,20 @@ export const HrSpareInchargePage: React.FC<HrSpareInchargePageProps> = ({ basePa
                 </tr>
               </thead>
               <tbody>
-                <tr key={currentIncharge.uid}>
+                {members.map(member => (
+                <tr key={member.uid}>
                   <td>
-                    <span className="hr-spare-incharge__name">{currentIncharge.displayName}</span>
+                    <span className="hr-spare-incharge__name">{member.displayName}</span>
                   </td>
-                  <td className="hr-spare-incharge__login">{currentIncharge.loginId || '—'}</td>
+                  <td className="hr-spare-incharge__login">{member.loginId || '—'}</td>
                   <td>
                     <span className="status-badge active">
-                      {spareInchargeRoleLabel(currentIncharge.role)}
+                      {spareInchargeRoleLabel(member.role)}
                     </span>
                   </td>
                   <td className="hr-spare-incharge__zoho-cell">
                     <SpareInchargeZohoCell
-                      user={eligibleByUid.get(currentIncharge.uid) ?? null}
+                      user={eligibleByUid.get(member.uid) ?? null}
                       disabled={saving || loading}
                       onLinked={next => {
                         setEligible(prev => prev.map(row => (row.uid === next.uid ? next : row)));
@@ -569,14 +558,15 @@ export const HrSpareInchargePage: React.FC<HrSpareInchargePageProps> = ({ basePa
                       type="button"
                       className="btn-icon text-red"
                       title="Remove"
-                      aria-label={`Remove ${currentIncharge.displayName}`}
+                      aria-label={`Remove ${member.displayName}`}
                       disabled={saving}
-                      onClick={() => void removeMember(currentIncharge)}
+                      onClick={() => void removeMember(member)}
                     >
                       <UserMinus size={16} />
                     </button>
                   </td>
                 </tr>
+                ))}
               </tbody>
             </table>
           </div>

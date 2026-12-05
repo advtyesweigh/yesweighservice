@@ -1397,7 +1397,7 @@ export const AdminSalesOrderDocumentPage: React.FC = () => {
             salespersonName={salesOrder.salespersonName}
             showMissing
             assignStaff={
-              canSuperAdminWrite(user)
+              (canSuperAdminWrite(user) || Boolean(user?.spareIncharge))
               && (
                 workflowActions?.canAssignSalespersonStaff
                 || workflowActions?.canChangeSalespersonStaff

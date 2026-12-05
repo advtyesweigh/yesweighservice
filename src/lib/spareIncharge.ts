@@ -69,29 +69,11 @@ export async function loadSpareInchargeSettings(): Promise<SpareInchargeSettings
     const members = Array.isArray(data.members)
       ? data.members.map(normalizeMember).filter((m): m is SpareInchargeMember => m !== null)
       : [];
-    // Only one spare incharge is allowed — keep the first if older data had many.
-    const normalized: SpareInchargeSettings = {
-      members: members.slice(0, 1),
+    return {
+      members,
       updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
       updatedByUid: typeof data.updatedByUid === 'string' ? data.updatedByUid : null,
     };
-
-    if (members.length > 1) {
-      const extras = members.slice(1);
-      await setDoc(
-        doc(db, 'appSettings', SPARE_INCHARGE_SETTINGS_DOC_ID),
-        {
-          members: normalized.members,
-          memberUids: normalized.members.map(m => m.uid),
-          updatedAt: new Date().toISOString(),
-          updatedByUid: normalized.updatedByUid ?? null,
-        },
-        { merge: true },
-      );
-      await Promise.all(extras.map(m => trySetUserSpareInchargeFlag(m.uid, false)));
-    }
-
-    return normalized;
   } catch {
     return { members: [], updatedAt: '' };
   }
@@ -135,7 +117,7 @@ export async function addSpareInchargeMember(
   }
 
   const current = await loadSpareInchargeSettings();
-  if (current.members.length === 1 && current.members[0].uid === user.uid) {
+  if (current.members.some(m => m.uid === user.uid)) {
     return current;
   }
 
@@ -146,10 +128,8 @@ export async function addSpareInchargeMember(
     loginId: String(user.loginId ?? '').trim(),
   };
 
-  const previousUids = current.members.map(m => m.uid).filter(uid => uid !== user.uid);
-
   const next: SpareInchargeSettings = {
-    members: [member],
+    members: [...current.members, member],
     updatedAt: new Date().toISOString(),
     updatedByUid: updatedByUid ?? null,
   };
@@ -165,10 +145,7 @@ export async function addSpareInchargeMember(
     { merge: true },
   );
 
-  await Promise.all([
-    trySetUserSpareInchargeFlag(user.uid, true),
-    ...previousUids.map(uid => trySetUserSpareInchargeFlag(uid, false)),
-  ]);
+  await trySetUserSpareInchargeFlag(user.uid, true);
   return next;
 }
 

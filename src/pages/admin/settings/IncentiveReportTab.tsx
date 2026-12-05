@@ -4,6 +4,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { formatCurrencyWhole } from '../../../lib/catalog';
 import {
   INCENTIVE_KAMS,
+  incentiveKamUsesFlatRateCard,
   INCENTIVE_MONTH_START,
   INCENTIVE_RATE,
   INCENTIVE_RATE_REASON_MAX,
@@ -520,8 +521,8 @@ export const IncentiveReportTab: React.FC = () => {
     const rateCardSales = kamRows.reduce((sum, row) => sum + rateCardSalesForRow(row), 0);
     const target = savedTarget;
     const surplus = incentiveSurplus(rateCardSales, target);
-    // Spare incharge (Shibin): 3.5% of rate-card sales only — no 2% / no 30% upsale share.
-    const includeUpsaleShare = kam !== 'shibin';
+    // Spare-incharge KAMs (Shibin, Farook): 3.5% of rate-card sales only — no 30% upsale share.
+    const includeUpsaleShare = !incentiveKamUsesFlatRateCard(kam);
     const rateCardIncentive = incentiveOnSurplus(rateCardSales, target, INCENTIVE_RATE);
     const excludedAdjust = incentiveExcludedAdjustTotals(kamSource, exclusions);
     const rawUpsales = kamSource.reduce((sum, row) => sum + row.hikeAmount, 0);

@@ -41,6 +41,7 @@ import {
   yesOneStageStatusClass,
 } from '../../lib/salesOrderWorkflow';
 import { listAssignableDealerStaff } from '../../lib/dealers';
+import { loadSpareInchargeSettings } from '../../lib/spareIncharge';
 import { sealKindForSalesOrder } from '../../lib/unified-sales-orders';
 import { canSuperAdminWrite, canVerifySalesOrderPayment, hasStaffPermission } from '../../lib/staffAccess';
 import type {
@@ -75,6 +76,7 @@ export const AdminSalesOrderDetailLayout: React.FC = () => {
   const [error, setError] = useState('');
   const [actionBusy, setActionBusy] = useState<SalesOrderActionBusy>(null);
   const [assignableStaff, setAssignableStaff] = useState<Array<{ uid: string; displayName: string }>>([]);
+  const [spareInchargeStaff, setSpareInchargeStaff] = useState<Array<{ uid: string; displayName: string }>>([]);
   const [markInvoicedGuide, setMarkInvoicedGuide] = useState<{ message: string } | null>(null);
   const [showInvoicedStamp, setShowInvoicedStamp] = useState(false);
   const [kamCardOpen, setKamCardOpen] = useState(false);
@@ -207,6 +209,26 @@ export const AdminSalesOrderDetailLayout: React.FC = () => {
     return () => { cancelled = true; };
   }, [isDealerView, canManageZoho]);
 
+  useEffect(() => {
+    if (isDealerView || !user?.spareIncharge || canSuperAdminWrite(user)) {
+      setSpareInchargeStaff([]);
+      return;
+    }
+    let cancelled = false;
+    void loadSpareInchargeSettings()
+      .then(settings => {
+        if (cancelled) return;
+        setSpareInchargeStaff(settings.members.map(member => ({
+          uid: member.uid,
+          displayName: member.displayName,
+        })));
+      })
+      .catch(() => {
+        if (!cancelled) setSpareInchargeStaff([]);
+      });
+    return () => { cancelled = true; };
+  }, [isDealerView, user]);
+
   const statusKey = String(salesOrder?.status || '').toLowerCase().replace(/\s+/g, '_');
   const stage = String(salesOrder?.yesOneStage || 'review');
   const hasSalesperson = Boolean(String(salesOrder?.salespersonId || '').trim());
@@ -270,6 +292,20 @@ export const AdminSalesOrderDetailLayout: React.FC = () => {
     || statusKey === 'invoiced'
     || statusKey === 'partially_invoiced'
     || statusKey === 'closed';
+  const isSpareOrder = salesOrder?.yesOneOrderSegment === 'spare'
+    || salesOrder?.salesOrderCategory === 'spare';
+  const canSpareInchargeSwitch = Boolean(
+    user?.spareIncharge
+    && !canSuperAdminWrite(user)
+    && isSpareOrder
+    && hasSalesperson
+    && stage !== 'completed'
+    && stage !== 'void'
+    && !alreadyInvoiced
+    && spareInchargeStaff.length > 0,
+  );
+  const salespersonChoices = canSpareInchargeSwitch ? spareInchargeStaff : assignableStaff;
+  const canChangeSalesperson = canChangeSalespersonStaff || canSpareInchargeSwitch;
   const canDelete = Boolean(
     (canManageZoho || isDealerView)
     && deletableZohoStatus
@@ -459,8 +495,8 @@ export const AdminSalesOrderDetailLayout: React.FC = () => {
       needsSalesperson,
       canApplySalesperson,
       canAssignSalespersonStaff,
-      canChangeSalespersonStaff,
-      assignableStaff,
+      canChangeSalespersonStaff: canChangeSalesperson,
+      assignableStaff: salespersonChoices,
       canMarkInvoiced,
       canRepairInvoicing,
       canVoid,
@@ -486,8 +522,8 @@ export const AdminSalesOrderDetailLayout: React.FC = () => {
     needsSalesperson,
     canApplySalesperson,
     canAssignSalespersonStaff,
-    canChangeSalespersonStaff,
-    assignableStaff,
+    canChangeSalesperson,
+    salespersonChoices,
     canMarkInvoiced,
     canRepairInvoicing,
     canVoid,

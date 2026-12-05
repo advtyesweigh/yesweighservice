@@ -247,11 +247,32 @@ export async function applySalesOrderSalespersonFromStaff(
   }
 
   const existingId = String(data.salespersonId ?? '').trim();
-  if (existingId && !isFullSuperAdmin(user)) {
+  const spareMemberUids = await loadSpareInchargeMemberUids();
+  const actorIsSpareIncharge = user.data?.spareIncharge === true
+    || spareMemberUids.includes(uid);
+  const spareOrder = isSpareSalesOrder(data);
+  const spareTarget = spareMemberUids.includes(targetUid);
+  const spareInchargeSwitch = actorIsSpareIncharge && spareOrder && spareTarget;
+
+  if (existingId && !isFullSuperAdmin(user) && !spareInchargeSwitch) {
     throw new HttpsError(
       'permission-denied',
-      'Only super admin can change the salesperson on this order.',
+      'Only a spare incharge can move a spare order between spare incharges, and only before it is invoiced.',
     );
+  }
+
+  if (spareInchargeSwitch && !isFullSuperAdmin(user)) {
+    const statusKey = String(data.status ?? '').toLowerCase().replace(/\s+/g, '_');
+    const alreadyInvoiced = Boolean(String(data.zohoInvoiceId ?? '').trim())
+      || statusKey === 'invoiced'
+      || statusKey === 'partially_invoiced'
+      || statusKey === 'closed';
+    if (alreadyInvoiced) {
+      throw new HttpsError(
+        'failed-precondition',
+        'Spare salesperson can only be changed before the order is invoiced.',
+      );
+    }
   }
 
   const resolved = await resolveSalespersonForStaff(targetUid);
@@ -387,6 +408,20 @@ function requirePaymentVerifier(user) {
 
 function isFullSuperAdmin(user) {
   return user.role === 'super_admin' && user.data?.superAdminAccess !== 'view_only';
+}
+
+function isSpareSalesOrder(data) {
+  const segment = String(data?.yesOneOrderSegment ?? '').trim().toLowerCase();
+  const category = String(data?.salesOrderCategory ?? '').trim().toLowerCase();
+  return segment === 'spare' || category === 'spare';
+}
+
+async function loadSpareInchargeMemberUids() {
+  const snap = await getFirestore().doc('appSettings/spareIncharge').get();
+  const members = Array.isArray(snap.data()?.members) ? snap.data().members : [];
+  return members
+    .map(member => String(member?.uid ?? '').trim())
+    .filter(Boolean);
 }
 
 function soRef(salesOrderId) {
