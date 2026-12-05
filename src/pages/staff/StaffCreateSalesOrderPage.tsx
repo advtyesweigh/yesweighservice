@@ -1824,18 +1824,14 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
                 ? summarizeSegments(submitLines)
                 : activeSegments
               ).map(segment => {
-                const preview = segmentSpMap[segment];
-                const isSparePick = segment === 'spare';
-                if (!preview && !isSparePick) return null;
-                const isProductPick = segment === 'product' && needsSalespersonPicker;
-                return (
-                  <div key={segment} className="staff-create-so-page__sp-block">
-                    <span className="text-muted text-sm">
-                      {isSparePick ? 'Spare salesperson' : preview.title}
-                      {' · '}
-                      {segmentLabel(segment)}
-                    </span>
-                    {isSparePick ? (
+                if (segment === 'spare') {
+                  return (
+                    <div key={segment} className="staff-create-so-page__sp-block">
+                      <span className="text-muted text-sm">
+                        Spare salesperson
+                        {' · '}
+                        {segmentLabel(segment)}
+                      </span>
                       <label className="staff-create-so-page__field">
                         <select
                           className="input-field"
@@ -1852,7 +1848,19 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
                           ))}
                         </select>
                       </label>
-                    ) : (
+                    </div>
+                  );
+                }
+                const preview = segmentSpMap[segment];
+                if (!preview) return null;
+                const isProductPick = segment === 'product' && needsSalespersonPicker;
+                return (
+                  <div key={segment} className="staff-create-so-page__sp-block">
+                    <span className="text-muted text-sm">
+                      {preview.title}
+                      {' · '}
+                      {segmentLabel(segment)}
+                    </span>
                     <DocumentKamStrip
                       salespersonId={
                         isProductPick
@@ -1866,7 +1874,6 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
                       }
                       showMissing
                     />
-                    )}
                   </div>
                 );
               })}
