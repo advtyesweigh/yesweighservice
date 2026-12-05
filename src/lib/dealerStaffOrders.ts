@@ -93,6 +93,7 @@ export async function submitDealerStaffOrderForApproval(input: {
   freightZoneOverrideReason?: string;
   manualFreightAmountInr?: number;
   freightBillingMode?: 'fod' | 'btc';
+  spareSalespersonId?: string | null;
 }): Promise<{ approvalId: string }> {
   try {
     const payload = {
@@ -108,6 +109,7 @@ export async function submitDealerStaffOrderForApproval(input: {
       freightZoneOverrideReason: input.freightZoneOverrideReason?.trim() || undefined,
       manualFreightAmountInr: input.manualFreightAmountInr,
       freightBillingMode: input.freightBillingMode,
+      spareSalespersonId: input.spareSalespersonId?.trim() || undefined,
     };
     const callable = httpsCallable<typeof payload, { approvalId: string }>(
       functions,

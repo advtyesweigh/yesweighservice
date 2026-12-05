@@ -275,6 +275,8 @@ export async function createStaffSalesOrder(input: {
   remarks?: string;
   /** Full super admin product SO: preferred Zoho salesperson (defaults to theirs in UI; changeable). */
   salespersonId?: string | null;
+  /** Spare SO: Zoho salesperson of a spare incharge (Shibin or Farook). */
+  spareSalespersonId?: string | null;
   /** Courier choice per ship-from site (server builds freight lines). */
   courierBySite?: Partial<Record<'cochin' | 'head_office', string>>;
   /** Freight charge plan zone (kerala / tamil_nadu_pondy / other_states). */
@@ -322,6 +324,9 @@ export async function createStaffSalesOrder(input: {
         remarks: input.remarks ?? '',
         ...(input.salespersonId?.trim()
           ? { salespersonId: input.salespersonId.trim() }
+          : {}),
+        ...(input.spareSalespersonId?.trim()
+          ? { spareSalespersonId: input.spareSalespersonId.trim() }
           : {}),
         ...(input.courierBySite ? { courierBySite: input.courierBySite } : {}),
         ...(input.freightZone ? { freightZone: input.freightZone } : {}),

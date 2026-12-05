@@ -17,6 +17,10 @@ import { MultiSalesOrderSuccess } from '../../components/salesOrders/MultiSalesO
 import { DealerStaffApprovalQueue } from '../../components/dealers/DealerStaffApprovalQueue';
 import { FetchingLoader } from '../../components/FetchingLoader';
 import { useAuth } from '../../context/AuthContext';
+import {
+  listSpareOrderSalespersonChoices,
+  type SpareOrderSalespersonChoice,
+} from '../../lib/spareIncharge';
 import { CART_REMARKS_MAX_LENGTH } from '../../context/CartProvider';
 import { useCart } from '../../context/useCart';
 import { useDealerPriceLevels } from '../../hooks/useDealerUnitPrice';
@@ -133,6 +137,8 @@ const DealerCartPage: React.FC = () => {
   const dealerStock = useDealerOrderStockGate();
   const skipsOpsReview = priceLevelSkipsOpsReview(dealerPriceLevel);
   const [submitting, setSubmitting] = useState(false);
+  const [spareSalespersonId, setSpareSalespersonId] = useState('');
+  const [spareSalespersonChoices, setSpareSalespersonChoices] = useState<SpareOrderSalespersonChoice[]>([]);
   const [dealerInvoicePdf, setDealerInvoicePdf] = useState<File | null>(null);
   const [createdOrders, setCreatedOrders] = useState<SegmentSalesOrderResult[] | null>(null);
   const [submittedForApproval, setSubmittedForApproval] = useState(false);
@@ -312,6 +318,23 @@ const DealerCartPage: React.FC = () => {
     () => segmentPreview.length > 0 && segmentPreview.every(b => b.segment === 'spare'),
     [segmentPreview],
   );
+  const cartHasSpare = useMemo(
+    () => segmentPreview.some(bucket => bucket.segment === 'spare'),
+    [segmentPreview],
+  );
+
+  useEffect(() => {
+    if (!cartHasSpare) return;
+    let cancelled = false;
+    void listSpareOrderSalespersonChoices()
+      .then(rows => {
+        if (!cancelled) setSpareSalespersonChoices(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setSpareSalespersonChoices([]);
+      });
+    return () => { cancelled = true; };
+  }, [cartHasSpare]);
   const hideTeamQty = isLimitedDealerStaff(user);
   const showCartDealerMoney = checkoutItems.every(item => (
     canSeeDealerUnitPrice(user, isCatalogSparePartProduct(catalogById[item.productId] ?? item))
@@ -404,6 +427,10 @@ const DealerCartPage: React.FC = () => {
       );
       return;
     }
+    if (cartHasSpare && !spareSalespersonId.trim()) {
+      window.alert('Choose Shibin or Farook for the spare order.');
+      return;
+    }
     if (!shipping) {
       window.alert(
         isDealerStaffUser
@@ -468,6 +495,7 @@ const DealerCartPage: React.FC = () => {
           freightBillingMode: selectedPartnerIsDelhivery(freightEstimate) && !cartIsSpareOnly
             ? freightBillingMode
             : undefined,
+          spareSalespersonId: cartHasSpare ? spareSalespersonId.trim() : undefined,
         });
         setFreightBillingMode('btc');
         setSubmittedForApproval(true);
@@ -485,6 +513,7 @@ const DealerCartPage: React.FC = () => {
         selectedPartnerIsDelhivery(freightEstimate) && !cartIsSpareOnly
           ? freightBillingMode
           : undefined,
+        cartHasSpare ? spareSalespersonId.trim() : undefined,
       );
       if (dealerInvoicePdf) {
         const createdIds = (
@@ -1073,6 +1102,24 @@ const DealerCartPage: React.FC = () => {
               <strong>{showCartDealerMoney ? formatCurrency(checkoutTotals.total) : '—'}</strong>
             </div>
           </div>
+          {cartHasSpare ? (
+            <label className="orders-page__freight-agree">
+              <span>Spare salesperson</span>
+              <select
+                className="input-field"
+                value={spareSalespersonId}
+                disabled={submitting}
+                onChange={e => setSpareSalespersonId(e.target.value)}
+              >
+                <option value="">Choose Shibin or Farook…</option>
+                {spareSalespersonChoices.map(choice => (
+                  <option key={choice.salespersonId} value={choice.salespersonId}>
+                    {choice.salespersonName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <label className="orders-page__freight-agree">
             <input
               type="checkbox"
@@ -1093,6 +1140,7 @@ const DealerCartPage: React.FC = () => {
               || !shipping
               || addressesLoading
               || !freightAdjustAgreed
+              || (cartHasSpare && !spareSalespersonId.trim())
               || unorderableItems.length > 0
               || restrictedCartItems.length > 0
             }

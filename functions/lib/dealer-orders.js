@@ -16,7 +16,6 @@ import {
   resolveSalespersonForStaff,
   resolveSalespersonById,
   resolveCloudChargesSalesperson,
-  resolveShibinSalesperson,
 } from './sales-order-salesperson.js';
 import {
   classifyOrderLineSegment,
@@ -497,8 +496,34 @@ function isSpareSegmentLine(line) {
  * Product may be null for dealer path (KAM optional).
  * Spare / software throw if missing.
  */
+async function resolveSpareOrderSalesperson(pickedId) {
+  const id = String(pickedId ?? '').trim();
+  if (!id) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Choose Shibin or Farook for this spare order.',
+    );
+  }
+  const db = getFirestore();
+  const settingsSnap = await db.doc('appSettings/spareIncharge').get();
+  const members = Array.isArray(settingsSnap.data()?.members)
+    ? settingsSnap.data().members
+    : [];
+  for (const member of members) {
+    const uid = String(member?.uid ?? '').trim();
+    if (!uid) continue;
+    const resolved = await resolveSalespersonForStaff(uid);
+    if (resolved?.id === id) return resolved;
+  }
+  throw new HttpsError(
+    'failed-precondition',
+    'Spare salesperson must be Shibin or Farook.',
+  );
+}
+
 async function resolveSegmentSalespersons(segments, {
   productResolver,
+  spareSalespersonId = null,
 }) {
   const needed = new Set(segments);
   const bySegment = {};
@@ -506,11 +531,7 @@ async function resolveSegmentSalespersons(segments, {
     bySegment.product = await productResolver();
   }
   if (needed.has('spare')) {
-    try {
-      bySegment.spare = await resolveShibinSalesperson();
-    } catch (err) {
-      throw new HttpsError('failed-precondition', err?.message || 'Shibin salesperson missing.');
-    }
+    bySegment.spare = await resolveSpareOrderSalesperson(spareSalespersonId);
   }
   if (needed.has('software')) {
     try {
@@ -896,6 +917,7 @@ export async function submitDealerOrder(uid, role, payload = {}, secrets, orgId)
       buckets.map(bucket => bucket.segment),
       {
         productResolver: async () => resolveSalespersonForCustomer(zohoCustomerId),
+        spareSalespersonId: payload.spareSalespersonId,
       },
     );
 
@@ -1124,6 +1146,7 @@ export async function createStaffSalesOrder(uid, role, payload = {}, secrets, or
             'Link at least one Zoho salesperson to your staff account before creating product orders.',
           );
         },
+        spareSalespersonId: payload.spareSalespersonId,
       },
     );
 

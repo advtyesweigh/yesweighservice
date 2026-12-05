@@ -75,6 +75,7 @@ export async function submitDealerOrder(
   manualFreightAmountInr?: number,
   /** Delhivery freight billing: btc (default) or fod (₹0 on order). */
   freightBillingMode?: 'fod' | 'btc',
+  spareSalespersonId?: string | null,
 ): Promise<SubmitDealerOrderResult> {
   try {
     return await call(
@@ -95,6 +96,9 @@ export async function submitDealerOrder(
           : {}),
         ...(freightBillingMode === 'fod' || freightBillingMode === 'btc'
           ? { freightBillingMode }
+          : {}),
+        ...(spareSalespersonId?.trim()
+          ? { spareSalespersonId: spareSalespersonId.trim() }
           : {}),
       },
       180_000,

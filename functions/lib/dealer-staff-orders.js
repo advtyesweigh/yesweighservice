@@ -174,6 +174,7 @@ export async function submitDealerStaffOrderForApproval(uid, payload = {}) {
     freightZoneOverrideReason,
     manualFreightAmountInr,
     freightBillingMode,
+    spareSalespersonId: String(payload.spareSalespersonId ?? '').trim() || null,
     cartLineIds,
     createdAtMs,
     createdAt: FieldValue.serverTimestamp(),
@@ -225,6 +226,7 @@ export async function approveDealerStaffOrder(uid, approvalId, secrets, orgId) {
     freightZoneOverrideReason: data.freightZoneOverrideReason || undefined,
     manualFreightAmountInr: data.manualFreightAmountInr,
     freightBillingMode: data.freightBillingMode || undefined,
+    spareSalespersonId: data.spareSalespersonId || undefined,
     staffSubmitter: {
       uid: data.submittedByUid || null,
       name: data.submittedByName || null,

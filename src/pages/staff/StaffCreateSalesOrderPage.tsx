@@ -119,10 +119,6 @@ import {
   CLOUD_CHARGES_SALESPERSON_ID,
   CLOUD_CHARGES_SALESPERSON_NAME,
 } from '../../constants/cloudChargesSalesperson';
-import {
-  SHIBIN_SALESPERSON_ID,
-  SHIBIN_SALESPERSON_NAME,
-} from '../../constants/shibinSalesperson';
 import { hasStaffPermission, isFullSuperAdmin } from '../../lib/staffAccess';
 import {
   attachDealerCustomerInvoiceToSalesOrders,
@@ -136,7 +132,9 @@ import {
   type ShippingSelection,
 } from '../../lib/shippingAddresses';
 import {
+  listSpareOrderSalespersonChoices,
   primaryZohoSalespersonForUser,
+  type SpareOrderSalespersonChoice,
 } from '../../lib/spareIncharge';
 import {
   listZohoSalespersons,
@@ -316,6 +314,8 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
   const [addressWarning, setAddressWarning] = useState('');
   const [shipping, setShipping] = useState<ShippingSelection | null>(null);
   const [salespersonId, setSalespersonId] = useState('');
+  const [spareSalespersonId, setSpareSalespersonId] = useState('');
+  const [spareSalespersonChoices, setSpareSalespersonChoices] = useState<SpareOrderSalespersonChoice[]>([]);
   const [salespersons, setSalespersons] = useState<ZohoSalespersonOption[]>([]);
   const [salespersonsLoading, setSalespersonsLoading] = useState(false);
   const [segmentSpMap, setSegmentSpMap] = useState<Partial<Record<OrderSegment, SalespersonPreview>>>({});
@@ -366,6 +366,7 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
 
   const fullSA = isFullSuperAdmin(user);
   const needsSalespersonPicker = activeSegments.includes('product');
+  const needsSpareSalespersonPicker = activeSegments.includes('spare');
   const typeReady = activeSegments.length > 0;
 
   const stepTitle = `Step ${stepIndex + 1} of ${steps.length}`;
@@ -476,6 +477,9 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
   const segmentSpReady = (segment: OrderSegment): boolean => {
     if (segment === 'product' && needsSalespersonPicker) {
       return Boolean(salespersonId.trim());
+    }
+    if (segment === 'spare') {
+      return Boolean(spareSalespersonId.trim());
     }
     const preview = segmentSpMap[segment];
     return Boolean(preview?.salespersonId) && !preview?.error;
@@ -821,6 +825,19 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
   }, [step]);
 
   useEffect(() => {
+    if (!needsSpareSalespersonPicker) return;
+    let cancelled = false;
+    void listSpareOrderSalespersonChoices()
+      .then(rows => {
+        if (!cancelled) setSpareSalespersonChoices(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setSpareSalespersonChoices([]);
+      });
+    return () => { cancelled = true; };
+  }, [needsSpareSalespersonPicker]);
+
+  useEffect(() => {
     if (!needsSalespersonPicker) return;
     let cancelled = false;
     setSalespersonsLoading(true);
@@ -881,28 +898,6 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
             salespersonName: match?.name || CLOUD_CHARGES_SALESPERSON_NAME,
             staffName: CLOUD_CHARGES_SALESPERSON_NAME,
             hint: 'Software draft SOs use Cloud Charges.',
-            error: null,
-            loading: false,
-          };
-        }
-
-        if (activeSegments.includes('spare')) {
-          let match: ZohoSalespersonOption | null = null;
-          try {
-            const rows = await listZohoSalespersonsFromFirestore();
-            match = rows.find(row => (
-              row.name.trim().toLowerCase() === SHIBIN_SALESPERSON_NAME.toLowerCase()
-            )) ?? null;
-          } catch {
-            // Staff without HR view may be denied Firestore salesperson cache — use known id.
-          }
-          next.spare = {
-            source: 'shibin',
-            title: SHIBIN_SALESPERSON_NAME,
-            salespersonId: match?.id || SHIBIN_SALESPERSON_ID,
-            salespersonName: match?.name || SHIBIN_SALESPERSON_NAME,
-            staffName: SHIBIN_SALESPERSON_NAME,
-            hint: null,
             error: null,
             loading: false,
           };
@@ -1210,6 +1205,10 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
       setError('Select a salesperson for the product sales order.');
       return;
     }
+    if (needsSpareSalespersonPicker && !spareSalespersonId.trim()) {
+      setError('Choose Shibin or Farook for the spare sales order.');
+      return;
+    }
     if (
       selectedFreightUsesManualRate
       && selectedPartnerIsDelhivery(freightEstimate)
@@ -1298,6 +1297,9 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
           : {}),
         ...(needsSalespersonPicker
           ? { salespersonId: salespersonId.trim() }
+          : {}),
+        ...(needsSpareSalespersonPicker
+          ? { spareSalespersonId: spareSalespersonId.trim() }
           : {}),
       });
       if (dealerInvoicePdf) {
@@ -1823,15 +1825,34 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
                 : activeSegments
               ).map(segment => {
                 const preview = segmentSpMap[segment];
-                if (!preview) return null;
+                const isSparePick = segment === 'spare';
+                if (!preview && !isSparePick) return null;
                 const isProductPick = segment === 'product' && needsSalespersonPicker;
                 return (
                   <div key={segment} className="staff-create-so-page__sp-block">
                     <span className="text-muted text-sm">
-                      {preview.title}
+                      {isSparePick ? 'Spare salesperson' : preview.title}
                       {' · '}
                       {segmentLabel(segment)}
                     </span>
+                    {isSparePick ? (
+                      <label className="staff-create-so-page__field">
+                        <select
+                          className="input-field"
+                          value={spareSalespersonId}
+                          disabled={saving}
+                          onChange={e => setSpareSalespersonId(e.target.value)}
+                          required
+                        >
+                          <option value="">Choose Shibin or Farook…</option>
+                          {spareSalespersonChoices.map(choice => (
+                            <option key={choice.salespersonId} value={choice.salespersonId}>
+                              {choice.salespersonName}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : (
                     <DocumentKamStrip
                       salespersonId={
                         isProductPick
@@ -1845,6 +1866,7 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
                       }
                       showMissing
                     />
+                    )}
                   </div>
                 );
               })}

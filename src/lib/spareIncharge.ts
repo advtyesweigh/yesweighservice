@@ -15,6 +15,8 @@ export type SpareInchargeMember = {
   displayName: string;
   role: 'staff' | 'super_admin';
   loginId: string;
+  zohoSalespersonId?: string | null;
+  zohoSalespersonName?: string | null;
 };
 
 export type SpareInchargeSettings = {
@@ -38,11 +40,14 @@ function normalizeMember(raw: unknown): SpareInchargeMember | null {
   const roleRaw = normalizeRole(String(row.role ?? ''));
   const role = asMemberRole(roleRaw);
   if (!role) return null;
+  const zohoId = String(row.zohoSalespersonId ?? '').trim();
   return {
     uid,
     displayName: String(row.displayName ?? '').trim() || 'User',
     role,
     loginId: String(row.loginId ?? '').trim(),
+    zohoSalespersonId: zohoId || null,
+    zohoSalespersonName: String(row.zohoSalespersonName ?? '').trim() || null,
   };
 }
 
@@ -121,11 +126,14 @@ export async function addSpareInchargeMember(
     return current;
   }
 
+  const zoho = primaryZohoSalespersonForUser(user);
   const member: SpareInchargeMember = {
     uid: user.uid,
     displayName: user.displayName?.trim() || 'User',
     role,
     loginId: String(user.loginId ?? '').trim(),
+    zohoSalespersonId: zoho?.id ?? null,
+    zohoSalespersonName: zoho?.name ?? null,
   };
 
   const next: SpareInchargeSettings = {
@@ -216,6 +224,30 @@ export async function associateZohoSalespersonToSpareIncharge(
   link: ZohoSalespersonLink,
 ): Promise<UserRecord> {
   return setSpareInchargeZohoSalesperson(user, link);
+}
+
+export type SpareOrderSalespersonChoice = {
+  uid: string;
+  displayName: string;
+  salespersonId: string;
+  salespersonName: string;
+};
+
+/** Shibin / Farook choices for a new spare sales order. */
+export async function listSpareOrderSalespersonChoices(): Promise<SpareOrderSalespersonChoice[]> {
+  const settings = await loadSpareInchargeSettings();
+  const choices: SpareOrderSalespersonChoice[] = [];
+  for (const member of settings.members) {
+    const id = String(member.zohoSalespersonId ?? '').trim();
+    if (!id) continue;
+    choices.push({
+      uid: member.uid,
+      displayName: member.displayName,
+      salespersonId: id,
+      salespersonName: String(member.zohoSalespersonName ?? '').trim() || member.displayName,
+    });
+  }
+  return choices;
 }
 
 export function isSpareInchargeMember(
