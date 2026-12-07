@@ -511,6 +511,19 @@ async function resolveSpareOrderSalesperson(pickedId) {
     : [];
   for (const member of members) {
     const uid = String(member?.uid ?? '').trim();
+    const rosterId = String(member?.zohoSalespersonId ?? '').trim();
+    // Roster id is the spare choice even when that salesperson is hidden from the KAM picker.
+    if (rosterId && rosterId === id) {
+      const resolved = uid ? await resolveSalespersonForStaff(uid) : null;
+      if (resolved?.id === id) return resolved;
+      const name = String(member?.zohoSalespersonName ?? member?.displayName ?? 'Salesperson').trim() || 'Salesperson';
+      return {
+        id,
+        name,
+        staffUid: uid,
+        staffName: String(member?.displayName ?? name).trim() || name,
+      };
+    }
     if (!uid) continue;
     const resolved = await resolveSalespersonForStaff(uid);
     if (resolved?.id === id) return resolved;
