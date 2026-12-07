@@ -1236,7 +1236,7 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
       setError('Select a salesperson for the product sales order.');
       return;
     }
-    if (needsSpareSalespersonPicker && !spareSalespersonId.trim()) {
+    if ((needsSpareSalespersonPicker || cartHasSpare) && !spareSalespersonId.trim()) {
       setError('Choose Shibin or Farook for the spare sales order.');
       return;
     }
@@ -1329,7 +1329,7 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
         ...(needsSalespersonPicker
           ? { salespersonId: salespersonId.trim() }
           : {}),
-        ...(needsSpareSalespersonPicker
+        ...((needsSpareSalespersonPicker || cartHasSpare) && spareSalespersonId.trim()
           ? { spareSalespersonId: spareSalespersonId.trim() }
           : {}),
       });
@@ -1588,7 +1588,10 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
                 className="input-field"
                 value={spareSalespersonId}
                 disabled={saving || spareChoicesLoading}
-                onChange={e => setSpareSalespersonId(e.target.value)}
+                onChange={e => {
+                  setSpareSalespersonId(e.target.value);
+                  setError('');
+                }}
                 aria-label="Spare salesperson"
                 required
               >
@@ -1742,6 +1745,38 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
 
       {step === 'preview' ? (
         <>
+          {needsSpareSalespersonPicker ? (
+            <section className="panel glass staff-create-so-page__section staff-create-so-page__salesperson-panel">
+              <header className="staff-create-so-page__salesperson-head">
+                <span className="staff-create-so-page__salesperson-icon" aria-hidden>
+                  <UserCircle size={22} />
+                </span>
+                <h2>Spare salesperson</h2>
+              </header>
+              <label className="staff-create-so-page__field">
+                <select
+                  className="input-field"
+                  value={spareSalespersonId}
+                  disabled={saving || spareChoicesLoading}
+                  onChange={e => {
+                    setSpareSalespersonId(e.target.value);
+                    setError('');
+                  }}
+                  aria-label="Spare salesperson"
+                  required
+                >
+                  <option value="">
+                    {spareChoicesLoaded ? 'Choose Shibin or Farook…' : 'Loading…'}
+                  </option>
+                  {spareSalespersonChoices.map(choice => (
+                    <option key={choice.salespersonId} value={choice.salespersonId}>
+                      {choice.salespersonName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </section>
+          ) : null}
           <section className="panel glass staff-create-so-page__section">
             <div className="staff-create-so-page__section-head">
               <h2>Items</h2>
@@ -1890,33 +1925,7 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
                 ? summarizeSegments(submitLines)
                 : activeSegments
               ).map(segment => {
-                if (segment === 'spare') {
-                  return (
-                    <div key={segment} className="staff-create-so-page__sp-block">
-                      <span className="text-muted text-sm">
-                        Spare salesperson
-                        {' · '}
-                        {segmentLabel(segment)}
-                      </span>
-                      <label className="staff-create-so-page__field">
-                        <select
-                          className="input-field"
-                          value={spareSalespersonId}
-                          disabled={saving}
-                          onChange={e => setSpareSalespersonId(e.target.value)}
-                          required
-                        >
-                          <option value="">Choose Shibin or Farook…</option>
-                          {spareSalespersonChoices.map(choice => (
-                            <option key={choice.salespersonId} value={choice.salespersonId}>
-                              {choice.salespersonName}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                  );
-                }
+                if (segment === 'spare') return null;
                 const preview = segmentSpMap[segment];
                 if (!preview) return null;
                 const isProductPick = segment === 'product' && needsSalespersonPicker;
