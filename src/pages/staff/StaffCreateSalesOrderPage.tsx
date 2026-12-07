@@ -316,6 +316,8 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
   const [salespersonId, setSalespersonId] = useState('');
   const [spareSalespersonId, setSpareSalespersonId] = useState('');
   const [spareSalespersonChoices, setSpareSalespersonChoices] = useState<SpareOrderSalespersonChoice[]>([]);
+  const [spareChoicesLoading, setSpareChoicesLoading] = useState(false);
+  const [spareChoicesLoaded, setSpareChoicesLoaded] = useState(false);
   const [salespersons, setSalespersons] = useState<ZohoSalespersonOption[]>([]);
   const [salespersonsLoading, setSalespersonsLoading] = useState(false);
   const [segmentSpMap, setSegmentSpMap] = useState<Partial<Record<OrderSegment, SalespersonPreview>>>({});
@@ -486,6 +488,7 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
   };
 
   const salespersonReady = !spLoading
+    && !spareChoicesLoading
     && segmentsRequiringSp.every(segmentSpReady);
 
   const catalogById = useMemo(() => {
@@ -825,17 +828,33 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
   }, [step]);
 
   useEffect(() => {
-    if (!needsSpareSalespersonPicker) return;
+    if (!needsSpareSalespersonPicker) {
+      setSpareChoicesLoading(false);
+      return;
+    }
     let cancelled = false;
+    setSpareChoicesLoading(true);
+    setSpareChoicesLoaded(false);
     void listSpareOrderSalespersonChoices()
       .then(rows => {
-        if (!cancelled) setSpareSalespersonChoices(rows);
+        if (cancelled) return;
+        setSpareSalespersonChoices(rows);
+        setSpareSalespersonId(prev => {
+          if (prev && rows.some(row => row.salespersonId === prev)) return prev;
+          const own = rows.find(row => row.uid === user?.uid);
+          return own?.salespersonId ?? '';
+        });
       })
       .catch(() => {
         if (!cancelled) setSpareSalespersonChoices([]);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setSpareChoicesLoading(false);
+        setSpareChoicesLoaded(true);
       });
     return () => { cancelled = true; };
-  }, [needsSpareSalespersonPicker]);
+  }, [needsSpareSalespersonPicker, user?.uid]);
 
   useEffect(() => {
     if (!needsSalespersonPicker) return;
@@ -1136,6 +1155,14 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
       return;
     }
     if (!salespersonReady) {
+      if (needsSpareSalespersonPicker && !spareSalespersonId.trim()) {
+        setError(
+          spareSalespersonChoices.length
+            ? 'Choose Shibin or Farook for the spare sales order.'
+            : 'Spare salesperson is not available. Assign Shibin or Farook in HR → Spare incharge.',
+        );
+        return;
+      }
       const firstError = segmentsRequiringSp
         .map(segment => segmentSpMap[segment]?.error)
         .find(Boolean);
@@ -1160,8 +1187,12 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
     const missingSp = cartSegments.find(segment => !segmentSpReady(segment));
     if (missingSp) {
       setError(
-        segmentSpMap[missingSp]?.error
-        || `Salesperson is not resolved for ${segmentLabel(missingSp)}.`,
+        missingSp === 'spare'
+          ? 'Choose Shibin or Farook for the spare sales order.'
+          : (
+            segmentSpMap[missingSp]?.error
+            || `Salesperson is not resolved for ${segmentLabel(missingSp)}.`
+          ),
       );
       setStep('dealer');
       return;
@@ -1542,6 +1573,41 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
                 customerId={selectedDealer.id}
               />
             </div>
+          ) : null}
+
+          {needsSpareSalespersonPicker ? (
+          <div className="staff-create-so-page__dealer-panel panel glass staff-create-so-page__salesperson-panel">
+            <header className="staff-create-so-page__salesperson-head">
+              <span className="staff-create-so-page__salesperson-icon" aria-hidden>
+                <UserCircle size={22} />
+              </span>
+              <h2>Spare salesperson</h2>
+            </header>
+            <label className="staff-create-so-page__field">
+              <select
+                className="input-field"
+                value={spareSalespersonId}
+                disabled={saving || spareChoicesLoading}
+                onChange={e => setSpareSalespersonId(e.target.value)}
+                aria-label="Spare salesperson"
+                required
+              >
+                <option value="">
+                  {spareChoicesLoaded ? 'Choose Shibin or Farook…' : 'Loading…'}
+                </option>
+                {spareSalespersonChoices.map(choice => (
+                  <option key={choice.salespersonId} value={choice.salespersonId}>
+                    {choice.salespersonName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {spareChoicesLoaded && spareSalespersonChoices.length === 0 ? (
+              <p className="text-muted text-sm">
+                No spare salesperson is available. Assign Shibin or Farook in HR → Spare incharge.
+              </p>
+            ) : null}
+          </div>
           ) : null}
 
           {needsSalespersonPicker ? (
