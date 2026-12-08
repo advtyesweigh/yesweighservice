@@ -18,6 +18,7 @@ import {
   getSalesOrderLinkedInvoice,
   markInvoiceAsSent,
   pushInvoiceEinvoiceToIrp,
+  setInvoiceSalesperson,
   setSalesOrderSalesperson,
   updateSalesOrderLines,
   updateSalesOrderShippingAddress,
@@ -164,6 +165,7 @@ async function applySalespersonResolvedToOrder(
   resolved,
   secrets,
   orgId,
+  data = {},
 ) {
   await setSalesOrderSalesperson(secrets, orgId, id, {
     salespersonId: resolved.id,
@@ -177,6 +179,19 @@ async function applySalespersonResolvedToOrder(
     yesOneLastEditedAt: nowIso(),
     yesOneLastEditedByUid: uid,
     yesOneLastEditedByName: displayName(user),
+  }, { merge: true });
+
+  const invoiceId = String(data.zohoInvoiceId ?? '').trim();
+  const customerId = String(data.customerId ?? '').trim();
+  if (!invoiceId) return;
+  await setInvoiceSalesperson(secrets, orgId, invoiceId, {
+    salespersonId: resolved.id,
+    salespersonName: resolved.name,
+  });
+  if (!customerId) return;
+  await getFirestore().doc(`zohoCustomers/${customerId}/invoices/${invoiceId}`).set({
+    salespersonId: resolved.id,
+    salespersonName: resolved.name,
   }, { merge: true });
 }
 
@@ -208,7 +223,7 @@ export async function applySalesOrderSalespersonFromDealer(
   }
 
   try {
-    await applySalespersonResolvedToOrder(uid, user, ref, id, resolved, secrets, orgId);
+    await applySalespersonResolvedToOrder(uid, user, ref, id, resolved, secrets, orgId, data);
   } catch (err) {
     const message = err?.message || 'Could not set salesperson on the sales order.';
     throw new HttpsError('internal', message);
@@ -239,43 +254,54 @@ export async function applySalesOrderSalespersonFromStaff(
 
   const { ref, id, data } = await loadSoOrThrow(salesOrderId);
   const stage = yesOneStageOf(data);
-  if (stage === 'completed' || stage === 'void') {
+  if (stage === 'void') {
+    throw new HttpsError(
+      'failed-precondition',
+      'Salesperson cannot be changed after the order is voided.',
+    );
+  }
+
+  const existingId = String(data.salespersonId ?? '').trim();
+  const spareMembers = await loadSpareInchargeMembers();
+  const spareMemberUids = spareMembers.map(member => member.uid);
+  const actorIsSpareIncharge = user.data?.spareIncharge === true
+    || spareMemberUids.includes(uid);
+  const spareOrder = isSpareSalesOrder(data);
+  const spareMember = spareMembers.find(member => member.uid === targetUid) || null;
+  const spareTarget = Boolean(spareMember);
+  const spareInchargeSwitch = actorIsSpareIncharge && spareOrder && spareTarget;
+
+  if (spareOrder && !spareTarget) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Spare salesperson must be Shibin or Farook.',
+    );
+  }
+  if (stage === 'completed' && !(spareOrder && spareTarget && (isFullSuperAdmin(user) || spareInchargeSwitch))) {
     throw new HttpsError(
       'failed-precondition',
       'Salesperson cannot be changed after the order is completed or voided.',
     );
   }
 
-  const existingId = String(data.salespersonId ?? '').trim();
-  const spareMemberUids = await loadSpareInchargeMemberUids();
-  const actorIsSpareIncharge = user.data?.spareIncharge === true
-    || spareMemberUids.includes(uid);
-  const spareOrder = isSpareSalesOrder(data);
-  const spareTarget = spareMemberUids.includes(targetUid);
-  const spareInchargeSwitch = actorIsSpareIncharge && spareOrder && spareTarget;
-
   if (existingId && !isFullSuperAdmin(user) && !spareInchargeSwitch) {
     throw new HttpsError(
       'permission-denied',
-      'Only a spare incharge can move a spare order between spare incharges, and only before it is invoiced.',
+      'Only a spare incharge can move a spare order between Shibin and Farook.',
     );
   }
 
-  if (spareInchargeSwitch && !isFullSuperAdmin(user)) {
-    const statusKey = String(data.status ?? '').toLowerCase().replace(/\s+/g, '_');
-    const alreadyInvoiced = Boolean(String(data.zohoInvoiceId ?? '').trim())
-      || statusKey === 'invoiced'
-      || statusKey === 'partially_invoiced'
-      || statusKey === 'closed';
-    if (alreadyInvoiced) {
-      throw new HttpsError(
-        'failed-precondition',
-        'Spare salesperson can only be changed before the order is invoiced.',
-      );
-    }
+  let resolved = await resolveSalespersonForStaff(targetUid);
+  const rosterId = String(spareMember?.zohoSalespersonId ?? '').trim();
+  if (spareTarget && rosterId && resolved?.id !== rosterId) {
+    const name = String(spareMember?.zohoSalespersonName ?? spareMember?.displayName ?? 'Salesperson').trim() || 'Salesperson';
+    resolved = {
+      id: rosterId,
+      name,
+      staffUid: targetUid,
+      staffName: String(spareMember?.displayName ?? name).trim() || name,
+    };
   }
-
-  const resolved = await resolveSalespersonForStaff(targetUid);
   if (!resolved?.id) {
     throw new HttpsError(
       'failed-precondition',
@@ -284,7 +310,7 @@ export async function applySalesOrderSalespersonFromStaff(
   }
 
   try {
-    await applySalespersonResolvedToOrder(uid, user, ref, id, resolved, secrets, orgId);
+    await applySalespersonResolvedToOrder(uid, user, ref, id, resolved, secrets, orgId, data);
   } catch (err) {
     const message = err?.message || 'Could not set salesperson on the sales order.';
     throw new HttpsError('internal', message);
@@ -416,12 +442,17 @@ function isSpareSalesOrder(data) {
   return segment === 'spare' || category === 'spare';
 }
 
-async function loadSpareInchargeMemberUids() {
+async function loadSpareInchargeMembers() {
   const snap = await getFirestore().doc('appSettings/spareIncharge').get();
   const members = Array.isArray(snap.data()?.members) ? snap.data().members : [];
   return members
-    .map(member => String(member?.uid ?? '').trim())
-    .filter(Boolean);
+    .map(member => ({
+      uid: String(member?.uid ?? '').trim(),
+      displayName: String(member?.displayName ?? '').trim(),
+      zohoSalespersonId: String(member?.zohoSalespersonId ?? '').trim(),
+      zohoSalespersonName: String(member?.zohoSalespersonName ?? '').trim(),
+    }))
+    .filter(member => member.uid);
 }
 
 function soRef(salesOrderId) {

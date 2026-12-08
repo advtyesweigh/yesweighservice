@@ -210,7 +210,7 @@ export const AdminSalesOrderDetailLayout: React.FC = () => {
   }, [isDealerView, canManageZoho]);
 
   useEffect(() => {
-    if (isDealerView || !user?.spareIncharge || canSuperAdminWrite(user)) {
+    if (isDealerView || !canManageZoho) {
       setSpareInchargeStaff([]);
       return;
     }
@@ -220,14 +220,14 @@ export const AdminSalesOrderDetailLayout: React.FC = () => {
         if (cancelled) return;
         setSpareInchargeStaff(settings.members.map(member => ({
           uid: member.uid,
-          displayName: member.displayName,
+          displayName: member.zohoSalespersonName?.trim() || member.displayName,
         })));
       })
       .catch(() => {
         if (!cancelled) setSpareInchargeStaff([]);
       });
     return () => { cancelled = true; };
-  }, [isDealerView, user]);
+  }, [isDealerView, canManageZoho]);
 
   const statusKey = String(salesOrder?.status || '').toLowerCase().replace(/\s+/g, '_');
   const stage = String(salesOrder?.yesOneStage || 'review');
@@ -295,17 +295,14 @@ export const AdminSalesOrderDetailLayout: React.FC = () => {
   const isSpareOrder = salesOrder?.yesOneOrderSegment === 'spare'
     || salesOrder?.salesOrderCategory === 'spare';
   const canSpareInchargeSwitch = Boolean(
-    user?.spareIncharge
-    && !canSuperAdminWrite(user)
-    && isSpareOrder
+    isSpareOrder
     && hasSalesperson
-    && stage !== 'completed'
     && stage !== 'void'
-    && !alreadyInvoiced
-    && spareInchargeStaff.length > 0,
+    && spareInchargeStaff.length > 0
+    && (canSuperAdminWrite(user) || user?.spareIncharge)
   );
   const salespersonChoices = canSpareInchargeSwitch ? spareInchargeStaff : assignableStaff;
-  const canChangeSalesperson = canChangeSalespersonStaff || canSpareInchargeSwitch;
+  const canChangeSalesperson = (canChangeSalespersonStaff && !isSpareOrder) || canSpareInchargeSwitch;
   const canDelete = Boolean(
     (canManageZoho || isDealerView)
     && deletableZohoStatus

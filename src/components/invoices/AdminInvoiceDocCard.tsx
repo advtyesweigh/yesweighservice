@@ -174,12 +174,23 @@ export function AdminInvoiceDocCard({
   const eway = isAggregateRow
     ? { text: '—', tone: 'plain' as const }
     : ewayFieldDisplay(invoice, booking, ewayChip);
+  const spareSalespersonName = invoice.salespersonName?.trim() || '';
+  const showSpareSalesperson = Boolean(
+    spareSalespersonName
+    && (
+      category === 'spare'
+      || invoice.invoiceCategory === 'spare'
+      || (invoice.categories?.length === 1 && invoice.categories[0] === 'spare')
+    ),
+  );
   const kamName = showKam
-    ? resolveDealerKamName({
-      zohoCustomerId: invoice.customerId,
-      documentSalespersonName: invoice.salespersonName,
-      dealerStaffById,
-    })
+    ? (showSpareSalesperson
+      ? spareSalespersonName
+      : resolveDealerKamName({
+        zohoCustomerId: invoice.customerId,
+        documentSalespersonName: invoice.salespersonName,
+        dealerStaffById,
+      }))
     : null;
   const amount = category === 'all'
     ? invoiceAmountExclGst(invoice)

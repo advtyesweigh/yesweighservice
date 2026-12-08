@@ -1354,6 +1354,55 @@ export async function setSalesOrderSalesperson(
   };
 }
 
+/** Set / replace Zoho salesperson on an existing invoice. */
+export async function setInvoiceSalesperson(
+  secrets,
+  configuredOrgId,
+  invoiceId,
+  { salespersonId, salespersonName = null } = {},
+) {
+  const invId = String(invoiceId || '').trim();
+  const spId = String(salespersonId || '').trim();
+  if (!invId) throw new Error('Invoice id is required.');
+  if (!spId) throw new Error('Salesperson id is required.');
+
+  const accessToken = await getAccessToken(secrets);
+  const orgId = await resolveOrganizationId(accessToken, configuredOrgId);
+  const existing = await zohoJson(accessToken, orgId, `/invoices/${invId}`);
+  const inv = existing?.invoice;
+  if (!inv) throw new Error('Invoice not found in Zoho.');
+  if (String(inv.salesperson_id || '').trim() === spId) {
+    return {
+      invoiceId: invId,
+      salespersonId: spId,
+      salespersonName: inv.salesperson_name
+        ? String(inv.salesperson_name).trim() || salespersonName
+        : salespersonName,
+    };
+  }
+
+  const body = {
+    customer_id: inv.customer_id,
+    date: inv.date || new Date().toISOString().slice(0, 10),
+    line_items: lineItemsForSalesOrderPut(inv, { keepGoodsWarehouse: true }),
+    salesperson_id: spId,
+  };
+  const payload = await zohoJson(accessToken, orgId, `/invoices/${invId}`, {
+    method: 'PUT',
+    body,
+  });
+  const updated = payload?.invoice;
+  return {
+    invoiceId: invId,
+    salespersonId: updated?.salesperson_id != null && String(updated.salesperson_id).trim()
+      ? String(updated.salesperson_id).trim()
+      : spId,
+    salespersonName: updated?.salesperson_name
+      ? String(updated.salesperson_name).trim() || null
+      : (salespersonName ? String(salespersonName).trim() || null : null),
+  };
+}
+
 /**
  * Update shipping address on a Draft/Pending Zoho sales order.
  * Prefer shipping_address_id (contact address); fall back to inline shipping_address.
