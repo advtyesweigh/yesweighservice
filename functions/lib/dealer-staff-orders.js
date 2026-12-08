@@ -6,6 +6,7 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { submitDealerOrder } from './dealer-orders.js';
 import { assertLinesNotRestrictedForBillingState } from './catalog-sales-restriction.js';
 import { isDealerAdminStaff } from './dealer-staff-team.js';
+import { classifyOrderLineSegment } from './sales-order-segments.js';
 
 const DEALER_CARTS = 'dealerCarts';
 
@@ -104,6 +105,12 @@ function parseShipping(raw) {
   };
 }
 
+function linesNeedSpareSalesperson(lines) {
+  return (Array.isArray(lines) ? lines : []).some(
+    line => classifyOrderLineSegment(line) === 'spare',
+  );
+}
+
 function staffTeam(user, fallback) {
   const stored = Array.isArray(user.data?.dealerTeams)
     ? user.data.dealerTeams.filter(team => team === 'sales' || team === 'service')
@@ -145,6 +152,13 @@ export async function submitDealerStaffOrderForApproval(uid, payload = {}) {
   const manualFreightAmountInr = Number.isFinite(manualRaw) && manualRaw >= 0
     ? Math.round(manualRaw * 100) / 100
     : null;
+  const spareSalespersonId = String(payload.spareSalespersonId ?? '').trim();
+  if (linesNeedSpareSalesperson(displayLines) && !spareSalespersonId) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Choose Shibin or Farook for this spare order.',
+    );
+  }
 
   const db = getFirestore();
   const approvalRef = db.collection(DEALER_CARTS).doc(dealerUid).collection('approvals').doc();
@@ -174,7 +188,7 @@ export async function submitDealerStaffOrderForApproval(uid, payload = {}) {
     freightZoneOverrideReason,
     manualFreightAmountInr,
     freightBillingMode,
-    spareSalespersonId: String(payload.spareSalespersonId ?? '').trim() || null,
+    spareSalespersonId: spareSalespersonId || null,
     cartLineIds,
     createdAtMs,
     createdAt: FieldValue.serverTimestamp(),
@@ -193,7 +207,7 @@ export async function submitDealerStaffOrderForApproval(uid, payload = {}) {
   return { approvalId: approvalRef.id };
 }
 
-export async function approveDealerStaffOrder(uid, approvalId, secrets, orgId) {
+export async function approveDealerStaffOrder(uid, approvalId, secrets, orgId, spareSalespersonId) {
   const user = await loadUser(uid);
   if (user.role !== 'dealer' && !isDealerAdminStaff(user)) {
     throw new HttpsError('permission-denied', 'Only the dealer can approve team orders.');
@@ -217,6 +231,21 @@ export async function approveDealerStaffOrder(uid, approvalId, secrets, orgId) {
     throw new HttpsError('permission-denied', 'This approval belongs to another dealer.');
   }
 
+  const pickedSpareSalespersonId = String(spareSalespersonId ?? '').trim()
+    || String(data.spareSalespersonId ?? '').trim();
+  if (linesNeedSpareSalesperson(data.displayLines) && !pickedSpareSalespersonId) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Choose Shibin or Farook for this spare order.',
+    );
+  }
+  if (pickedSpareSalespersonId && pickedSpareSalespersonId !== String(data.spareSalespersonId ?? '').trim()) {
+    await ref.update({
+      spareSalespersonId: pickedSpareSalespersonId,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+
   const result = await submitDealerOrder(dealerUid, 'dealer', {
     lines: data.lines,
     shipping: data.shipping,
@@ -226,7 +255,7 @@ export async function approveDealerStaffOrder(uid, approvalId, secrets, orgId) {
     freightZoneOverrideReason: data.freightZoneOverrideReason || undefined,
     manualFreightAmountInr: data.manualFreightAmountInr,
     freightBillingMode: data.freightBillingMode || undefined,
-    spareSalespersonId: data.spareSalespersonId || undefined,
+    spareSalespersonId: pickedSpareSalespersonId || undefined,
     staffSubmitter: {
       uid: data.submittedByUid || null,
       name: data.submittedByName || null,

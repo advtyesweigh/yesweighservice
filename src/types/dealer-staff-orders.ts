@@ -25,6 +25,7 @@ export interface DealerStaffOrderApproval {
   freightZoneOverrideReason?: string | null;
   manualFreightAmountInr?: number | null;
   freightBillingMode?: 'fod' | 'btc' | null;
+  spareSalespersonId?: string | null;
   createdAtMs: number;
   cartLineIds: string[];
 }

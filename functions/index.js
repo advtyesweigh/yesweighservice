@@ -5315,6 +5315,7 @@ export const approveDealerStaffOrder = onCall(
         request.data?.approvalId,
         zohoSecrets(),
         zohoOrganizationId.value(),
+        request.data?.spareSalespersonId,
       );
     } catch (err) {
       if (err instanceof HttpsError) throw err;

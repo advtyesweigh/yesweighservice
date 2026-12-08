@@ -51,6 +51,7 @@ function parseApproval(
     freightBillingMode: data.freightBillingMode === 'fod' || data.freightBillingMode === 'btc'
       ? data.freightBillingMode
       : null,
+    spareSalespersonId: String(data.spareSalespersonId ?? '').trim() || null,
     createdAtMs: Number(data.createdAtMs) || 0,
     cartLineIds: Array.isArray(data.cartLineIds)
       ? data.cartLineIds.map(value => String(value))
@@ -125,14 +126,23 @@ export async function submitDealerStaffOrderForApproval(input: {
 
 export async function approveDealerStaffOrder(
   approvalId: string,
+  spareSalespersonId?: string | null,
 ): Promise<SubmitDealerOrderResult> {
   try {
-    const callable = httpsCallable<{ approvalId: string }, SubmitDealerOrderResult>(
+    const callable = httpsCallable<
+      { approvalId: string; spareSalespersonId?: string },
+      SubmitDealerOrderResult
+    >(
       functions,
       'approveDealerStaffOrder',
       { timeout: 180_000 },
     );
-    const result = await callable({ approvalId });
+    const result = await callable({
+      approvalId,
+      ...(spareSalespersonId?.trim()
+        ? { spareSalespersonId: spareSalespersonId.trim() }
+        : {}),
+    });
     return result.data;
   } catch (err) {
     throw new Error(dealerOrderErrorMessage(err));

@@ -14,7 +14,7 @@ import { GatcStampingInlineControl } from '../../components/catalog/GatcStamping
 import { MachineQcInlineControl } from '../../components/catalog/MachineQcInlineControl';
 import { DocumentLineItemSpec } from '../../components/invoices/DocumentLineItemSpec';
 import { MultiSalesOrderSuccess } from '../../components/salesOrders/MultiSalesOrderSuccess';
-import { DealerStaffApprovalQueue } from '../../components/dealers/DealerStaffApprovalQueue';
+import { approvalNeedsSpareSalesperson, DealerStaffApprovalQueue } from '../../components/dealers/DealerStaffApprovalQueue';
 import { FetchingLoader } from '../../components/FetchingLoader';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -139,6 +139,7 @@ const DealerCartPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [spareSalespersonId, setSpareSalespersonId] = useState('');
   const [spareSalespersonChoices, setSpareSalespersonChoices] = useState<SpareOrderSalespersonChoice[]>([]);
+  const [approvalSpareSalespersonById, setApprovalSpareSalespersonById] = useState<Record<string, string>>({});
   const [dealerInvoicePdf, setDealerInvoicePdf] = useState<File | null>(null);
   const [createdOrders, setCreatedOrders] = useState<SegmentSalesOrderResult[] | null>(null);
   const [submittedForApproval, setSubmittedForApproval] = useState(false);
@@ -323,8 +324,10 @@ const DealerCartPage: React.FC = () => {
     [segmentPreview],
   );
 
+  const pendingNeedsSpareSalesperson = pendingApprovals.some(approvalNeedsSpareSalesperson);
+
   useEffect(() => {
-    if (!cartHasSpare) return;
+    if (!cartHasSpare && !pendingNeedsSpareSalesperson) return;
     let cancelled = false;
     void listSpareOrderSalespersonChoices()
       .then(rows => {
@@ -334,7 +337,7 @@ const DealerCartPage: React.FC = () => {
         if (!cancelled) setSpareSalespersonChoices([]);
       });
     return () => { cancelled = true; };
-  }, [cartHasSpare]);
+  }, [cartHasSpare, pendingNeedsSpareSalesperson]);
   const hideTeamQty = isLimitedDealerStaff(user);
   const showCartDealerMoney = checkoutItems.every(item => (
     canSeeDealerUnitPrice(user, isCatalogSparePartProduct(catalogById[item.productId] ?? item))
@@ -570,7 +573,10 @@ const DealerCartPage: React.FC = () => {
     if (approvalBusyId) return;
     setApprovalBusyId(approvalId);
     try {
-      const order = await approveDealerStaffOrder(approvalId);
+      const order = await approveDealerStaffOrder(
+        approvalId,
+        approvalSpareSalespersonById[approvalId],
+      );
       const salesOrders = Array.isArray(order.salesOrders) && order.salesOrders.length > 0
         ? order.salesOrders
         : [];
@@ -728,6 +734,11 @@ const DealerCartPage: React.FC = () => {
         <DealerStaffApprovalQueue
           approvals={pendingApprovals}
           busyId={approvalBusyId}
+          spareChoices={spareSalespersonChoices}
+          spareSalespersonById={approvalSpareSalespersonById}
+          onSpareSalespersonChange={(approvalId, salespersonId) => {
+            setApprovalSpareSalespersonById(prev => ({ ...prev, [approvalId]: salespersonId }));
+          }}
           onApprove={id => void handleApproveStaffOrder(id)}
           onReject={id => void handleRejectStaffOrder(id)}
         />
@@ -1103,10 +1114,11 @@ const DealerCartPage: React.FC = () => {
             </div>
           </div>
           {cartHasSpare ? (
-            <label className="orders-page__freight-agree">
+            <label className="orders-page__spare-sp">
               <span>Spare salesperson</span>
               <select
                 className="input-field"
+                aria-label="Spare salesperson"
                 value={spareSalespersonId}
                 disabled={submitting}
                 onChange={e => setSpareSalespersonId(e.target.value)}

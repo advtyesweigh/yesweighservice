@@ -19960,6 +19960,20 @@ button.stock-ledger__invoice-count:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.orders-page__spare-sp {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.orders-page__spare-sp select {
+  width: 100%;
+  font-weight: 500;
+}
+
 .orders-page__freight-agree {
   display: flex;
   align-items: flex-start;

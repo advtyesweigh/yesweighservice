@@ -1,13 +1,36 @@
 import React from 'react';
 import { Check, Package, X } from 'lucide-react';
+import { classifyOrderLineSegment } from '../../lib/salesOrderSegments';
+import type { SpareOrderSalespersonChoice } from '../../lib/spareIncharge';
 import type { DealerStaffOrderApproval } from '../../types/dealer-staff-orders';
+
+export function approvalNeedsSpareSalesperson(row: DealerStaffOrderApproval): boolean {
+  if (String(row.spareSalespersonId ?? '').trim()) return false;
+  return row.displayLines.some(line => classifyOrderLineSegment({
+    categoryId: line.categoryId,
+    categoryName: line.categoryName,
+    productId: line.productId,
+    sku: line.sku,
+  }) === 'spare');
+}
 
 export const DealerStaffApprovalQueue: React.FC<{
   approvals: DealerStaffOrderApproval[];
   busyId: string | null;
+  spareChoices?: SpareOrderSalespersonChoice[];
+  spareSalespersonById?: Record<string, string>;
+  onSpareSalespersonChange?: (approvalId: string, salespersonId: string) => void;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
-}> = ({ approvals, busyId, onApprove, onReject }) => {
+}> = ({
+  approvals,
+  busyId,
+  spareChoices = [],
+  spareSalespersonById = {},
+  onSpareSalespersonChange,
+  onApprove,
+  onReject,
+}) => {
   if (approvals.length === 0) return null;
 
   return (
@@ -17,6 +40,8 @@ export const DealerStaffApprovalQueue: React.FC<{
         {approvals.map(row => {
           const qty = row.displayLines.reduce((sum, line) => sum + (line.quantity || 0), 0);
           const busy = busyId === row.id;
+          const needsSpareSalesperson = approvalNeedsSpareSalesperson(row);
+          const spareSalespersonId = spareSalespersonById[row.id] ?? '';
           return (
             <li key={row.id} className="orders-page__pending-card panel glass">
               <div className="orders-page__pending-head">
@@ -45,7 +70,7 @@ export const DealerStaffApprovalQueue: React.FC<{
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    disabled={busy}
+                    disabled={busy || (needsSpareSalesperson && !spareSalespersonId.trim())}
                     onClick={() => onApprove(row.id)}
                   >
                     <Check size={14} />
@@ -53,6 +78,25 @@ export const DealerStaffApprovalQueue: React.FC<{
                   </button>
                 </div>
               </div>
+              {needsSpareSalesperson ? (
+                <label className="orders-page__spare-sp">
+                  <span>Spare salesperson</span>
+                  <select
+                    className="input-field"
+                    aria-label="Spare salesperson"
+                    value={spareSalespersonId}
+                    disabled={busy}
+                    onChange={e => onSpareSalespersonChange?.(row.id, e.target.value)}
+                  >
+                    <option value="">Choose Shibin or Farook…</option>
+                    {spareChoices.map(choice => (
+                      <option key={choice.salespersonId} value={choice.salespersonId}>
+                        {choice.salespersonName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               <ul className="orders-page__pending-lines">
                 {row.displayLines.map(line => (
                   <li key={line.cartLineId || `${line.productId}-${line.quantity}`}>
