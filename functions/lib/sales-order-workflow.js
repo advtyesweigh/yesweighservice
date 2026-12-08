@@ -189,10 +189,13 @@ async function applySalespersonResolvedToOrder(
     salespersonName: resolved.name,
   });
   if (!customerId) return;
-  await getFirestore().doc(`zohoCustomers/${customerId}/invoices/${invoiceId}`).set({
+  const db = getFirestore();
+  const salespersonPatch = {
     salespersonId: resolved.id,
     salespersonName: resolved.name,
-  }, { merge: true });
+  };
+  await db.doc(`zohoCustomers/${customerId}/invoices/${invoiceId}`).set(salespersonPatch, { merge: true });
+  await db.doc(`zohoCustomers/${customerId}/invoiceSummaries/${invoiceId}`).set(salespersonPatch, { merge: true });
 }
 
 /**
