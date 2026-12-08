@@ -11,7 +11,7 @@ import { RelatedSupportRequests } from '../../components/support/RelatedSupportR
 import { useConfirm } from '../../context/ConfirmContext';
 import { logisticsPartnerLabel } from '../../constants/logisticsPartners';
 import { useAuth } from '../../context/AuthContext';
-import { isFreightInvoiceLineItem, serialNumbersFromLineItem } from '../../lib/invoices';
+import { invoiceHasCategory, isFreightInvoiceLineItem, serialNumbersFromLineItem } from '../../lib/invoices';
 import {
   allotNonGatcSerialsToInvoice,
   isNonGatcSerialEligibleLine,
@@ -46,6 +46,8 @@ import {
   stripMachineQcDescription,
 } from '../../lib/machineQc';
 import { INVOICE_QC_REQUIRED } from '../../lib/invoiceMachineQc';
+import { loadSpareInchargeSettings } from '../../lib/spareIncharge';
+import { applySalesOrderSalespersonFromStaff } from '../../lib/salesOrderWorkflow';
 import { canSuperAdminWrite, canVoidAdminInvoice, isInternalOpsUser } from '../../lib/staffAccess';
 import { voidAdminInvoice, voidInvoiceLocally } from '../../lib/voidAdminInvoice';
 import type { AdminInvoiceDetailOutletContext } from './adminInvoiceDetailContext';
@@ -101,6 +103,58 @@ export const AdminInvoiceDocumentPage: React.FC = () => {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [spareChoices, setSpareChoices] = useState<Array<{ uid: string; displayName: string }>>([]);
+  const [spareSalespersonUid, setSpareSalespersonUid] = useState('');
+  const [spareSwitchBusy, setSpareSwitchBusy] = useState(false);
+
+  const salesOrderId = invoice?.salesOrderId?.trim() || '';
+  const canSwitchSpareSalesperson = Boolean(
+    isOps
+    && invoice
+    && salesOrderId
+    && invoice.salespersonId?.trim()
+    && invoiceHasCategory(invoice, 'spare')
+    && !isVoidOrCancelledInvoiceStatus(invoice.status)
+    && (canSuperAdminWrite(user) || user?.spareIncharge)
+  );
+
+  useEffect(() => {
+    if (!canSwitchSpareSalesperson) {
+      setSpareChoices([]);
+      return;
+    }
+    let cancelled = false;
+    void loadSpareInchargeSettings()
+      .then(settings => {
+        if (cancelled) return;
+        setSpareChoices(settings.members
+          .filter(member => member.zohoSalespersonId?.trim())
+          .map(member => ({
+            uid: member.uid,
+            displayName: member.zohoSalespersonName?.trim() || member.displayName,
+          })));
+      })
+      .catch(() => {
+        if (!cancelled) setSpareChoices([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canSwitchSpareSalesperson]);
+
+  const switchSpareSalesperson = async () => {
+    if (!salesOrderId || !spareSalespersonUid.trim() || spareSwitchBusy) return;
+    setSpareSwitchBusy(true);
+    setAllotError('');
+    try {
+      await applySalesOrderSalespersonFromStaff(salesOrderId, spareSalespersonUid.trim());
+      await reloadInvoice?.();
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Could not change salesperson.');
+    } finally {
+      setSpareSwitchBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!kamCardOpen) return;
@@ -469,6 +523,14 @@ export const AdminInvoiceDocumentPage: React.FC = () => {
             className="mb-4"
             salespersonId={invoice.salespersonId}
             salespersonName={invoice.salespersonName}
+            assignStaff={canSwitchSpareSalesperson && spareChoices.length > 0 ? {
+              selectedUid: spareSalespersonUid,
+              options: spareChoices,
+              onSelect: setSpareSalespersonUid,
+              onAssign: () => { void switchSpareSalesperson(); },
+              busy: spareSwitchBusy,
+              mode: 'change',
+            } : null}
           />
         </div>
       ) : null}
