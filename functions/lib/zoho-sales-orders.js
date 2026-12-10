@@ -215,6 +215,29 @@ function samePhone(a, b) {
   return tailA.length >= 8 && tailA === tailB;
 }
 
+function compactAddressText(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function addressZip(value) {
+  return String(value || '').replace(/\D/g, '').slice(0, 6);
+}
+
+/** Street, city, and pin of the Ship To we intended, not merely the same phone. */
+function shipToBodyMatches(current, fitted) {
+  if (!current || !fitted) return false;
+  const wantZip = addressZip(fitted.zip);
+  const haveZip = addressZip(current.zip);
+  if (wantZip && haveZip !== wantZip) return false;
+  const wantStreet = compactAddressText(fitted.address);
+  const haveStreet = compactAddressText(current.address);
+  if (wantStreet && haveStreet !== wantStreet) return false;
+  const wantCity = compactAddressText(fitted.city);
+  const haveCity = compactAddressText(current.city);
+  if (wantCity && haveCity !== wantCity) return false;
+  return Boolean(wantStreet || wantZip || wantCity);
+}
+
 /**
  * Ship To phone must be the selected address phone.
  * address_id alone makes Zoho print the customer default / Bill To phone.
@@ -275,9 +298,10 @@ async function putZohoShipToAddress(accessToken, orgId, resource, documentId, ad
   const fitted = selectedShipToBody(address, selectedPhone);
   const phoneValue = String(fitted?.phone || selectedPhone || '').trim();
   const addressIdValue = String(addressId || '').trim();
-  const plain = fitted && phoneValue
-    ? { ...fitted, phone: phoneValue.slice(0, 50) }
+  const plain = fitted
+    ? { ...fitted, ...(phoneValue ? { phone: phoneValue.slice(0, 50) } : {}) }
     : null;
+  if (plain && !phoneValue) delete plain.phone;
   const oneOff = plain
     ? { ...plain, is_one_off_address: true, is_update_customer: false }
     : null;
@@ -287,18 +311,20 @@ async function putZohoShipToAddress(accessToken, orgId, resource, documentId, ad
     return zohoDocumentOf(kind, payload);
   };
 
-  const phoneMatches = async () => {
-    if (!phoneValue) return false;
+  const alreadyApplied = async () => {
+    if (!fitted) return false;
     try {
       const current = await load();
+      if (!shipToBodyMatches(current?.shipping_address, fitted)) return false;
+      if (!phoneValue) return true;
       return samePhone(current?.shipping_address?.phone, phoneValue);
     } catch (err) {
-      console.warn(`Could not read ${kind} ${id} Ship To phone:`, err?.message || err);
+      console.warn(`Could not read ${kind} ${id} Ship To:`, err?.message || err);
       return false;
     }
   };
 
-  if (phoneValue && await phoneMatches()) return true;
+  if (await alreadyApplied()) return true;
 
   const attempts = [];
   const pushDocument = (shipTo, extra = {}) => {
@@ -362,35 +388,19 @@ async function putZohoShipToAddress(accessToken, orgId, resource, documentId, ad
     for (const attempt of attempts) {
       try {
         await attempt(doc, billingFields);
-        if (await phoneMatches()) return true;
+        if (await alreadyApplied()) return true;
       } catch (err) {
         lastErr = err;
       }
     }
   }
 
-  if (!phoneValue && addressIdValue) {
+  if (!fitted && !phoneValue && addressIdValue) {
     for (const path of [`/${kind}/${id}/address/shipping`, `/${kind}/${id}/address`]) {
       try {
         await zohoJson(accessToken, orgId, path, {
           method: 'PUT',
           body: { address_id: addressIdValue },
-        });
-        return true;
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-  } else if (!phoneValue && fitted) {
-    for (const path of [`/${kind}/${id}/address/shipping`, `/${kind}/${id}/address`]) {
-      try {
-        await zohoJson(accessToken, orgId, path, {
-          method: 'PUT',
-          body: {
-            ...fitted,
-            is_one_off_address: true,
-            is_update_customer: false,
-          },
         });
         return true;
       } catch (err) {
@@ -1684,8 +1694,9 @@ export async function getSalesOrderLinkedInvoice(secrets, configuredOrgId, sales
 }
 
 /**
- * Invoice Ship To. A selected phone is sent on shipping_address, not via
- * shipping_address_id (that reprints the customer Bill To phone).
+ * Invoice Ship To. The sales order street wins over shipping_address_id.
+ * The id is often the customer billing address, so Zoho then prints Bill To
+ * in both boxes. A phone still travels on shipping_address, not via the id.
  * Does not include billing_address.
  */
 function shippingFieldsFromSalesOrder(so, shippingPhone = null) {
@@ -1701,18 +1712,18 @@ function shippingFieldsFromSalesOrder(so, shippingPhone = null) {
   const hasBody = Boolean(
     fitted && (fitted.address || fitted.city || fitted.state || fitted.zip || fitted.attention),
   );
-  if (hasBody && phone) {
-    return { shipping_address: { ...fitted, phone } };
+  if (hasBody) {
+    const shipping = { ...fitted };
+    if (phone) shipping.phone = phone;
+    else delete shipping.phone;
+    return { shipping_address: shipping };
   }
 
   const addressId = so.shipping_address_id != null
     ? String(so.shipping_address_id).trim()
-    : (so.shipping_address?.address_id != null
-      ? String(so.shipping_address.address_id).trim()
-      : '');
-  if (addressId && !phone) return { shipping_address_id: addressId };
-  if (!hasBody) return {};
-  return { shipping_address: fitted };
+    : '';
+  if (addressId) return { shipping_address_id: addressId };
+  return {};
 }
 
 async function loadContactBillingAddress(accessToken, orgId, customerId) {
@@ -2175,22 +2186,6 @@ export async function createInvoiceFromSalesOrder(secrets, configuredOrgId, {
         extrasErr?.message || extrasErr,
       );
     }
-    if (selectedShippingPhone) {
-      const applied = await putZohoShipToAddress(
-        accessToken,
-        orgId,
-        'invoices',
-        invoiceId,
-        {
-          ...(so.shipping_address || {}),
-          phone: selectedShippingPhone,
-        },
-        { phone: selectedShippingPhone },
-      );
-      if (!applied) {
-        console.warn(`Invoice ${invoiceId} Ship To phone was not applied.`);
-      }
-    }
     try {
       await applyEinvoiceAddress(accessToken, orgId, 'invoices', {
         ...inv,
@@ -2198,10 +2193,9 @@ export async function createInvoiceFromSalesOrder(secrets, configuredOrgId, {
         customer_id: inv.customer_id || so.customer_id,
         billing_address: inv.billing_address || so.billing_address,
         shipping_address: {
-          ...(inv.shipping_address && typeof inv.shipping_address === 'object'
-            ? inv.shipping_address
+          ...(so.shipping_address && typeof so.shipping_address === 'object'
+            ? so.shipping_address
             : {}),
-          ...(so.shipping_address || {}),
           ...(selectedShippingPhone ? { phone: selectedShippingPhone } : {}),
         },
         shipping_gst_no: normalizeShipGstin(inv.shipping_gst_no)
@@ -2218,6 +2212,25 @@ export async function createInvoiceFromSalesOrder(secrets, configuredOrgId, {
         `Invoice ${invoiceId} billing address was not restored after Ship To:`,
         err?.message || err,
       );
+    }
+    const shipSource = so.shipping_address && typeof so.shipping_address === 'object'
+      ? so.shipping_address
+      : null;
+    if (shipSource || selectedShippingPhone) {
+      const applied = await putZohoShipToAddress(
+        accessToken,
+        orgId,
+        'invoices',
+        invoiceId,
+        {
+          ...(shipSource || {}),
+          ...(selectedShippingPhone ? { phone: selectedShippingPhone } : {}),
+        },
+        { phone: selectedShippingPhone || shipSource?.phone || null },
+      );
+      if (!applied) {
+        console.warn(`Invoice ${invoiceId} Ship To was not applied.`);
+      }
     }
     return invoiceResult(inv);
   };
