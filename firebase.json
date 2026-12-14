@@ -55,6 +55,19 @@
         ]
       },
       {
+        "source": "/print-helper/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          },
+          {
+            "key": "Content-Disposition",
+            "value": "attachment"
+          }
+        ]
+      },
+      {
         "source": "/index.html",
         "headers": [
           {

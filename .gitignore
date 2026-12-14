@@ -29,3 +29,5 @@ Thumbs.db
 .jdk/
 yesone-*.apk
 public/pdfjs/pdf.worker.min.mjs
+public/print-helper/
+tools/lan-print-bridge/.cache/

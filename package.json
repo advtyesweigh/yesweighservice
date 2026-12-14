@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc -b",
-    "build": "npm run build:tcp-print && tsc -b && vite build",
+    "build": "npm run build:tcp-print && tsc -b && npm run build:print-helper && vite build",
+    "build:print-helper": "node tools/lan-print-bridge/build-windows-helper.mjs",
     "build:tcp-print": "npm install --prefix plugins/tcp-print --no-fund --no-audit && npm run build --prefix plugins/tcp-print",
     "build:whatsapp-share": "npm install --prefix plugins/whatsapp-share --no-fund --no-audit && npm run build --prefix plugins/whatsapp-share",
     "build:wanhai-track": "npm install --prefix plugins/wanhai-track --no-fund --no-audit && npm run build --prefix plugins/wanhai-track",

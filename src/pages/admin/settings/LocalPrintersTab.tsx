@@ -19,7 +19,8 @@ import {
   type LabelPrinter,
   type LabelStudioDoc,
 } from '../../../lib/labelStudio';
-import { PRINT_BRIDGE_START_HINT, sendTestLabel } from '../../../lib/localPrinterPrint';
+import { sendTestLabel } from '../../../lib/localPrinterPrint';
+import { PrintHelperInstallHint } from '../../../components/print/PrintHelperInstallHint';
 import { usePrintTransport } from '../../../lib/usePrintTransport';
 import { getLabelLayoutTemplateXml, DEFAULT_LABEL_LAYOUT_ID } from '../../../lib/labelLayouts';
 import {
@@ -185,11 +186,14 @@ export const LocalPrintersTab: React.FC = () => {
           {transport === 'android'
             ? `Android APK ready · ${platform}`
             : transport === 'windows'
-              ? 'Windows print bridge ready'
+              ? 'Print Helper is running on this PC'
               : transport === 'pending'
-                ? 'Checking print bridge…'
-                : PRINT_BRIDGE_START_HINT}
+                ? 'Checking Print Helper…'
+                : 'Print Helper is not running on this PC'}
         </div>
+        {transport === 'none' && (
+          <PrintHelperInstallHint className="text-muted text-sm" />
+        )}
 
         {loading ? (
           <div className="settings-locations__loading">

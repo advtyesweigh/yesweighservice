@@ -3,6 +3,9 @@
  * Listens on 127.0.0.1 only. The laptop must be on the same network as the printer.
  *
  *   npm run print-bridge
+ *
+ * Shop laptops install the zip from /print-helper/YesWeighPrintHelper.zip
+ * (official Windows Node binary + this file). That install starts at sign-in.
  */
 import http from 'node:http';
 import net from 'node:net';

@@ -6,7 +6,7 @@ import {
   LOGISTICS_LABEL_WIDTH_MM,
 } from '../../constants/localPrinterSettings';
 import { fetchDealerById } from '../../lib/dealers';
-import { PRINT_BRIDGE_START_HINT } from '../../lib/localPrinterPrint';
+import { PrintHelperInstallHint } from '../print/PrintHelperInstallHint';
 import { usePrintTransport } from '../../lib/usePrintTransport';
 import {
   isPlaceholderLogisticsAddress,
@@ -216,12 +216,15 @@ export const ShippingLabelPrintDialog: React.FC<Props> = ({
             </div>
 
             {transport === 'none' && (
-              <p className="text-muted text-sm shipping-label-print-dialog__hint">
-                Preview is the exact 203 DPI bitmap. {PRINT_BRIDGE_START_HINT}
-                {' '}Otherwise Print opens the system dialog — {labels.length > 1
-                  ? `${labels.length} pages at ${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm (one label per box).`
-                  : `${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm stock.`}
-              </p>
+              <PrintHelperInstallHint
+                className="text-muted text-sm shipping-label-print-dialog__hint"
+                leading="Preview is the exact 203 DPI bitmap."
+                trailing={
+                  labels.length > 1
+                    ? `Otherwise Print opens the system dialog — ${labels.length} pages at ${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm (one label per box).`
+                    : `Otherwise Print opens the system dialog — ${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm stock.`
+                }
+              />
             )}
             {thermal && (
               <p className="text-muted text-sm shipping-label-print-dialog__hint">

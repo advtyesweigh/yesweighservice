@@ -6,7 +6,7 @@ import {
   LOGISTICS_LABEL_WIDTH_MM,
 } from '../../constants/localPrinterSettings';
 import { shareDelhiveryDocumentFile } from '../../lib/delhiveryDocuments';
-import { PRINT_BRIDGE_START_HINT } from '../../lib/localPrinterPrint';
+import { PrintHelperInstallHint } from '../print/PrintHelperInstallHint';
 import { usePrintTransport } from '../../lib/usePrintTransport';
 import {
   printPdfBytes,
@@ -246,18 +246,22 @@ export const DelhiveryDocumentDialog: React.FC<Props> = ({
           )}
         </div>
 
-        {isShippingLabel ? (
+        {isShippingLabel && !thermal && transport === 'none' ? (
+          <PrintHelperInstallHint
+            className="text-muted text-sm shipping-label-print-dialog__hint"
+            trailing={
+              images.length > 1
+                ? `Otherwise Print opens the system dialog (${images.length} pages at ${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm).`
+                : `Otherwise Print opens the system dialog (${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm).`
+            }
+          />
+        ) : isShippingLabel ? (
           <p className="text-muted text-sm shipping-label-print-dialog__hint">
             {thermal
               ? (images.length > 1
                 ? `Preview matches ${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm stock. Print all sends ${images.length} separate jobs to the logistics printer.`
                 : `Preview matches ${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm stock sent to the logistics printer.`)
-              : transport === 'none'
-                ? `${PRINT_BRIDGE_START_HINT} Otherwise Print opens the system dialog`
-                  + (images.length > 1
-                    ? ` (${images.length} pages at ${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm).`
-                    : ` (${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm).`)
-                : `Preview is ${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm — same size as print.`}
+              : `Preview is ${LOGISTICS_LABEL_WIDTH_MM}×${LOGISTICS_LABEL_HEIGHT_MM} mm — same size as print.`}
           </p>
         ) : null}
 

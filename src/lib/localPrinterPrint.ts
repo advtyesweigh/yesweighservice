@@ -25,8 +25,11 @@ export function textToBase64(text: string): string {
 /** Loopback bridge on a PC that can open TCP to the label printer. */
 export const LAN_PRINT_BRIDGE_ORIGIN = 'http://127.0.0.1:47321';
 
-export const PRINT_BRIDGE_START_HINT =
-  'Start the print bridge on this PC (npm run print-bridge) on the same network as the label printer. Allow local-network access if the browser asks.';
+/** Shop-laptop installer. Built into hosting by `npm run build:print-helper`. */
+export const PRINT_HELPER_DOWNLOAD_PATH = '/print-helper/YesWeighPrintHelper.zip';
+
+export const PRINT_HELPER_MISSING_ERROR =
+  'Print Helper is not running on this PC. Download it, run Install, allow local-network access if Chrome asks, then print again.';
 
 export function isNativePrintAvailable(): boolean {
   return Capacitor.isNativePlatform();
@@ -195,7 +198,7 @@ export async function sendRawToPrinter(options: {
       timeoutMs,
     }, timeoutMs + 3000);
   } catch (err) {
-    if (bridgeUnreachable(err)) throw new Error(PRINT_BRIDGE_START_HINT);
+    if (bridgeUnreachable(err)) throw new Error(PRINT_HELPER_MISSING_ERROR);
     throw err;
   }
   if (!res.ok) throw new Error(await readBridgeError(res));

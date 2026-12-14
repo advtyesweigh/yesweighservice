@@ -59,17 +59,17 @@ cd android
 
 ## Windows laptop
 
-The browser cannot open a raw TCP socket. A loopback bridge on the laptop does that, then the page at https://service.yesweigh.in sends the same label bytes to it.
+The browser cannot open a raw TCP socket. A loopback helper on the laptop does that. The page at https://service.yesweigh.in sends the label bytes to `http://127.0.0.1:47321`, and the helper forwards them to the printer on port **9100**.
 
-The laptop must be on the same LAN as the printer. From the repo:
+Shop staff install it once from the print dialog (**Download Print Helper**). The zip is built into hosting (`public/print-helper/YesWeighPrintHelper.zip`) by `npm run build:print-helper`. Unzip, double-click **Install**. It starts at Windows sign-in and listens on `127.0.0.1` only. The laptop must be on the same LAN as the printer. Chrome asks once to allow local-network access for `service.yesweigh.in`.
+
+Developers can still run the same server from the repo without the installer:
 
 ```powershell
 npm run print-bridge
 ```
 
-Leave that process running. It listens on `127.0.0.1:47321` only and forwards jobs to the printer on port **9100**. Chrome may ask once to allow local-network access for `service.yesweigh.in`. Reload the site after a hosting deploy so the page knows about the bridge.
-
-The bridge is not deployed. Hosting only needs the page change that calls it. The APK path is unchanged.
+The APK path is unchanged.
 
 ## Notes
 

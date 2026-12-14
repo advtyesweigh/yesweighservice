@@ -16,7 +16,8 @@ import {
   type LabelPrinter,
   type LabelStudioDoc,
 } from '../../lib/labelStudio';
-import { PRINT_BRIDGE_START_HINT, sendBinLabel } from '../../lib/localPrinterPrint';
+import { sendBinLabel } from '../../lib/localPrinterPrint';
+import { PrintHelperInstallHint } from '../print/PrintHelperInstallHint';
 import { usePrintTransport } from '../../lib/usePrintTransport';
 import { recordCatalogBinLabelPrint } from '../../lib/catalog';
 import type { CatalogProduct } from '../../types/catalog';
@@ -321,9 +322,7 @@ export const BinLabelPrintDialog: React.FC<Props> = ({
               </p>
             )}
             {transport === 'none' && (
-              <p className="text-muted text-sm bin-label-print-dialog__hint">
-                {PRINT_BRIDGE_START_HINT}
-              </p>
+              <PrintHelperInstallHint className="text-muted text-sm bin-label-print-dialog__hint" />
             )}
           </>
         )}
