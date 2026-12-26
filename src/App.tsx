@@ -82,6 +82,7 @@ import { InventoryAuditLinkedGroupPage } from './pages/admin/InventoryAuditLinke
 import { OpenCatalogPage } from './pages/public/OpenCatalogPage';
 import { HrSalaryPublicSharePage } from './pages/public/HrSalaryPublicSharePage';
 import { HrWorklogPublicSharePage } from './pages/public/HrWorklogPublicSharePage';
+import { HrJournalPublicPage } from './pages/public/HrJournalPublicPage';
 import { DealerCreateSharePage } from './pages/public/DealerCreateSharePage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
 import { SpareProductMapPage } from './pages/SpareProductMapPage';
@@ -299,6 +300,7 @@ const App: React.FC = () => (
           <Route path="/oc" element={<OpenCatalogPage />} />
           <Route path="/oc/:productId" element={<ProductDetailPage />} />
           <Route path="/s/salary/:token" element={<HrSalaryPublicSharePage />} />
+          <Route path="/s/journal/:token" element={<HrJournalPublicPage />} />
           <Route path="/s/worklog/:token" element={<HrWorklogPublicSharePage />} />
           <Route path="/s/dealer/:token" element={<DealerCreateSharePage />} />
           <Route path="/admin/phone" element={<AdminPhoneRedirect />} />

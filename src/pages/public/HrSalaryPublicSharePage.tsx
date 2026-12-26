@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { HrSalaryShareView } from '../../components/hr/HrSalaryShareView';
 import { APP_NAME } from '../../constants/brand';
 import {
@@ -13,6 +13,7 @@ import {
   workProjectIdForDate,
 } from '../../lib/hrSalary';
 import {
+  journalSharePublicPath,
   refreshPublicSalaryShareHolidays,
   subscribeSalaryShare,
   switchPublicSalarySharePeriodViaCallable,
@@ -544,6 +545,9 @@ export const HrSalaryPublicSharePage: React.FC = () => {
               }}
             />
           </label>
+          <Link className="hr-salary-public__journal-link" to={journalSharePublicPath(token)}>
+            Journal
+          </Link>
           <div className="hr-salary-public__mode-toggle">
             <button
               type="button"

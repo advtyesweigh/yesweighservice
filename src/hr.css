@@ -2944,6 +2944,24 @@
   color-scheme: dark;
 }
 
+.hr-salary-public__journal-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.12);
+  color: #fcd34d;
+  font-size: 0.85rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.hr-salary-public__journal-link:hover {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fde68a;
+}
+
 .hr-salary-public__mode-toggle {
   display: inline-flex;
   padding: 0.2rem;
@@ -3247,6 +3265,381 @@
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.hr-journal {
+  position: relative;
+  min-height: 100vh;
+  background:
+    radial-gradient(900px 420px at 8% -10%, rgba(251, 191, 36, 0.16), transparent 55%),
+    radial-gradient(700px 380px at 100% 0%, rgba(45, 212, 191, 0.12), transparent 50%),
+    #101218;
+  color: #f4f1ea;
+  padding: 1.6rem 1rem 3.5rem;
+  box-sizing: border-box;
+}
+
+.hr-journal__shell {
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+}
+
+.hr-journal__header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-end;
+  margin-bottom: 1.4rem;
+}
+
+.hr-journal__kicker {
+  margin: 0 0 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #fbbf24;
+}
+
+.hr-journal__header h1 {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3rem);
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+
+.hr-journal__lede {
+  margin: 0.35rem 0 0;
+  max-width: 34rem;
+  color: #b7b1a4;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.hr-journal__header-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+}
+
+.hr-journal__salary-link {
+  color: #99f6e4;
+  text-decoration: none;
+  font-weight: 650;
+}
+
+.hr-journal__save {
+  min-height: 1.1rem;
+  margin: 0;
+  color: #8b92a5;
+  font-size: 0.8rem;
+}
+
+.hr-journal__layout {
+  display: grid;
+  grid-template-columns: minmax(18rem, 0.9fr) minmax(0, 1.2fr);
+  gap: 1.1rem;
+  align-items: start;
+}
+
+.hr-journal__plans,
+.hr-journal__log {
+  border: 1px solid rgba(244, 241, 234, 0.08);
+  border-radius: 18px;
+  background: rgba(22, 24, 32, 0.88);
+  padding: 1rem 1rem 1.15rem;
+}
+
+.hr-journal__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.8rem;
+}
+
+.hr-journal__section-head h2,
+.hr-journal__days h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.hr-journal__section-head span,
+.hr-journal__period,
+.hr-journal__empty {
+  color: #9a9386;
+  font-size: 0.85rem;
+}
+
+.hr-journal__composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-bottom: 0.9rem;
+}
+
+.hr-journal__composer label,
+.hr-journal__composer-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.hr-journal__composer span {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #9a9386;
+}
+
+.hr-journal__composer textarea,
+.hr-journal__composer input,
+.hr-journal__month input {
+  color-scheme: dark;
+  width: 100%;
+}
+
+.hr-journal__composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.hr-journal__composer-row label {
+  flex: 1;
+}
+
+.hr-journal__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  border-radius: 999px;
+  background: #fbbf24;
+  color: #1c1404;
+  font: inherit;
+  font-weight: 700;
+  padding: 0.55rem 0.9rem;
+  cursor: pointer;
+}
+
+.hr-journal__add:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.hr-journal__plan-list,
+.hr-journal__days,
+.hr-journal__days ul,
+.hr-journal__done ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.hr-journal__plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.hr-journal__plan-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.6rem;
+  align-items: start;
+  padding: 0.7rem 0.7rem;
+  border-radius: 12px;
+  background: rgba(251, 191, 36, 0.07);
+  border: 1px solid rgba(251, 191, 36, 0.16);
+}
+
+.hr-journal__plan-list p,
+.hr-journal__days p,
+.hr-journal__done button {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.45;
+}
+
+.hr-journal__plan-list span {
+  display: block;
+  margin-top: 0.25rem;
+  color: #fbbf24;
+  font-size: 0.75rem;
+}
+
+.hr-journal__check,
+.hr-journal__remove,
+.hr-journal__done button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.hr-journal__check {
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  color: #fbbf24;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hr-journal__remove {
+  color: #9a9386;
+  padding: 0.2rem;
+}
+
+.hr-journal__done {
+  margin-top: 1rem;
+  color: #9a9386;
+}
+
+.hr-journal__done summary {
+  cursor: pointer;
+  margin-bottom: 0.45rem;
+}
+
+.hr-journal__done li + li {
+  margin-top: 0.35rem;
+}
+
+.hr-journal__done button {
+  text-align: left;
+  text-decoration: line-through;
+  color: #8b867b;
+}
+
+.hr-journal__month {
+  min-width: 9.5rem;
+}
+
+.hr-journal__cal {
+  margin: 0.7rem 0 1rem;
+}
+
+.hr-journal__cal-week,
+.hr-journal__cal-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+
+.hr-journal__cal-week {
+  margin-bottom: 0.25rem;
+}
+
+.hr-journal__cal-week span,
+.hr-journal__cal-days button,
+.hr-journal__cal-days > span {
+  text-align: center;
+  min-height: 1.8rem;
+  font-size: 0.75rem;
+}
+
+.hr-journal__cal-week span {
+  color: #6f6a60;
+}
+
+.hr-journal__cal-days button {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #6f6a60;
+  font: inherit;
+  font-weight: 650;
+}
+
+.hr-journal__cal-days button.has-notes {
+  color: #f4f1ea;
+  background: rgba(45, 212, 191, 0.14);
+  border-color: rgba(45, 212, 191, 0.28);
+  cursor: pointer;
+}
+
+.hr-journal__cal-days button.is-selected {
+  background: #2dd4bf;
+  color: #042f2e;
+}
+
+.hr-journal__days {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.hr-journal__days > li {
+  scroll-margin-top: 1rem;
+}
+
+.hr-journal__days header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 0.45rem;
+}
+
+.hr-journal__days header span {
+  color: #9a9386;
+  font-size: 0.75rem;
+}
+
+.hr-journal__days ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.hr-journal__days li li {
+  padding: 0.65rem 0.7rem;
+  border-radius: 12px;
+  background: rgba(8, 10, 16, 0.45);
+  border: 1px solid rgba(244, 241, 234, 0.06);
+}
+
+.hr-journal__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.3rem;
+  font-size: 0.75rem;
+  color: #c8c2b6;
+}
+
+.hr-journal__meta i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+}
+
+.hr-journal__meta strong {
+  font-weight: 700;
+}
+
+@media (max-width: 860px) {
+  .hr-journal__layout {
+    grid-template-columns: 1fr;
+  }
+
+  .hr-journal__header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .hr-journal__header-side {
+    align-items: flex-start;
+  }
 }
 
 @media (max-width: 640px) {

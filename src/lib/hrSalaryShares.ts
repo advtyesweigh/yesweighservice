@@ -16,11 +16,12 @@ import type {
   HrSalaryPeriod,
   HrSalaryProject,
   HrSalaryReceiptEntry,
+  HrJournalPlan,
   HrWorkDayEntry,
   HrWorklogEntry,
   HrWorkShiftEntry,
 } from '../types/hr-salary';
-import { HR_WORKLOG_TEXT_MAX, salaryPeriodKey } from '../types/hr-salary';
+import { HR_JOURNAL_PLAN_TEXT_MAX, HR_WORKLOG_TEXT_MAX, salaryPeriodKey } from '../types/hr-salary';
 import type { HrHoliday } from '../types/hr-holiday';
 import {
   perDayFromMonthly,
@@ -55,6 +56,14 @@ export function worklogSharePublicPath(token: string): string {
 /** Always use the public app origin so copied worklog links work for anyone. */
 export function worklogSharePublicUrl(token: string): string {
   return `${PUBLIC_APP_ORIGIN.replace(/\/$/, '')}${worklogSharePublicPath(token)}`;
+}
+
+export function journalSharePublicPath(token: string): string {
+  return `/s/journal/${token}`;
+}
+
+export function journalSharePublicUrl(token: string): string {
+  return `${PUBLIC_APP_ORIGIN.replace(/\/$/, '')}${journalSharePublicPath(token)}`;
 }
 
 function filledWorklogEntries(entries: HrWorklogEntry[]): HrWorklogEntry[] {
@@ -191,6 +200,19 @@ function mapShareDoc(token: string, data: Record<string, unknown>): HrSalaryShar
         };
       }).filter(h => h.date)
     : [];
+  const planEntries: HrJournalPlan[] = Array.isArray(data.planEntries)
+    ? data.planEntries.map(raw => {
+        const row = raw as Record<string, unknown>;
+        const targetDate = String(row.targetDate ?? '').trim();
+        return {
+          id: String(row.id ?? ''),
+          text: String(row.text ?? '').trim().slice(0, HR_JOURNAL_PLAN_TEXT_MAX),
+          targetDate: /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? targetDate : null,
+          createdAt: String(row.createdAt ?? ''),
+          done: row.done === true,
+        };
+      }).filter(plan => plan.id && plan.text)
+    : [];
 
   if (String(data.kind ?? '') === 'worklog') return null;
 
@@ -215,6 +237,7 @@ function mapShareDoc(token: string, data: Record<string, unknown>): HrSalaryShar
     receiptEntries,
     overtimeEntries,
     holidays,
+    planEntries,
     createdAt: String(data.createdAt ?? ''),
     updatedAt: String(data.updatedAt ?? ''),
     createdByUid: data.createdByUid != null ? String(data.createdByUid) : null,
@@ -299,7 +322,26 @@ export async function refreshPublicSalaryShareHolidays(token: string): Promise<v
   await fn({ token: token.trim() });
 }
 
-/** Token-gated month switch — loads month data into the same share link. */
+/** Token-gated save of future plans on a public salary/journal link. */
+export async function updatePublicJournalPlansViaCallable(
+  token: string,
+  planEntries: HrJournalPlan[],
+): Promise<{ updatedAt: string; planEntries: HrJournalPlan[] }> {
+  const fn = httpsCallable<
+    { token: string; planEntries: HrJournalPlan[] },
+    { updatedAt?: string; planEntries?: HrJournalPlan[] }
+  >(
+    functions,
+    'updatePublicJournalPlans',
+    { timeout: 60_000 },
+  );
+  const result = await fn({ token: token.trim(), planEntries });
+  return {
+    updatedAt: String(result.data?.updatedAt ?? ''),
+    planEntries: Array.isArray(result.data?.planEntries) ? result.data.planEntries : planEntries,
+  };
+}
+
 export async function switchPublicSalarySharePeriodViaCallable(
   input: PublicSalaryShareSwitchPeriodInput,
 ): Promise<{ updatedAt: string; year: number; month: number }> {

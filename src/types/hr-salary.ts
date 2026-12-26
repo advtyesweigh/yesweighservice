@@ -74,6 +74,18 @@ export type HrWorklogEntry = {
 
 export const HR_WORKLOG_TEXT_MAX = 500;
 
+/** A future plan written on the public journal. Not tied to one salary month. */
+export type HrJournalPlan = {
+  id: string;
+  text: string;
+  /** Optional `yyyy-MM-dd` the plan is aimed at. */
+  targetDate: string | null;
+  createdAt: string;
+  done: boolean;
+};
+
+export const HR_JOURNAL_PLAN_TEXT_MAX = 500;
+
 /** Out-of-pocket expense on a calendar day (reimbursable). */
 export type HrExpenseEntry = {
   id: string;

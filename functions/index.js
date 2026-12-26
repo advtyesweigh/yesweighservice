@@ -357,6 +357,7 @@ import {
 import { fetchBlueDartDieselFuelSurcharge } from './lib/blue-dart-diesel-fuel.js';
 import { fetchBlueDartAirSurcharges } from './lib/blue-dart-air-surcharges.js';
 import { updatePublicSalaryShare as updatePublicSalaryShareRecord } from './lib/hr-salary-share-update.js';
+import { updatePublicJournalPlans as updatePublicJournalPlansRecord } from './lib/hr-salary-plans.js';
 import { switchPublicSalarySharePeriod as switchPublicSalarySharePeriodRecord } from './lib/hr-salary-share-switch-period.js';
 import {
   periodsFromHolidayDocs,
@@ -7568,6 +7569,27 @@ export const fetchBlueDartAirSurchargesFn = onCall(
  * Public salary share edit — token is the credential (no Auth).
  * Updates hrSalaryShares + hrSalaryMonths so admin HR stays in sync.
  */
+/**
+ * Public journal plans — token is the credential (no Auth).
+ * Does not touch salary, shifts, or worklogs.
+ */
+export const updatePublicJournalPlans = onCall(
+  {
+    region: 'asia-south1',
+    invoker: 'public',
+    timeoutSeconds: 60,
+    memory: '256MiB',
+  },
+  async request => {
+    try {
+      return await updatePublicJournalPlansRecord(request.data ?? {});
+    } catch (err) {
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError('internal', err?.message ?? 'Could not save plans.');
+    }
+  },
+);
+
 export const updatePublicSalaryShare = onCall(
   {
     region: 'asia-south1',

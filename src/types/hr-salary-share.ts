@@ -7,6 +7,7 @@ import type {
   HrSalaryProject,
   HrSalaryReceiptEntry,
   HrWorkDayEntry,
+  HrJournalPlan,
   HrWorklogEntry,
   HrWorkShiftEntry,
 } from './hr-salary';
@@ -41,6 +42,8 @@ export type HrSalaryShareRecord = {
   expenseEntries: HrExpenseEntry[];
   receiptEntries: HrSalaryReceiptEntry[];
   holidays: HrSalaryShareHoliday[];
+  /** Future plans for this staff member. Survive month switches on the same link. */
+  planEntries: HrJournalPlan[];
   createdAt: string;
   updatedAt: string;
   createdByUid: string | null;
