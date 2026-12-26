@@ -481,13 +481,16 @@ export const HrSalaryPublicSharePage: React.FC = () => {
         });
       },
       onAddReceipt: (date: string, kind: HrSalaryReceiptKind) => {
+        const projectId = kind === 'salary_advance'
+          ? (activeProjectId ?? draft.projects[0]?.id ?? null)
+          : null;
         patchDraft({
-          receiptEntries: [...draft.receiptEntries, createSalaryReceiptEntry(date, kind)],
+          receiptEntries: [...draft.receiptEntries, createSalaryReceiptEntry(date, kind, 0, '', projectId)],
         });
       },
       onPatchReceipt: (
         entryId: string,
-        patch: Partial<Pick<HrSalaryReceiptEntry, 'amount' | 'note' | 'kind'>>,
+        patch: Partial<Pick<HrSalaryReceiptEntry, 'amount' | 'note' | 'kind' | 'projectId'>>,
       ) => {
         patchDraft({
           receiptEntries: draft.receiptEntries.map(entry => (

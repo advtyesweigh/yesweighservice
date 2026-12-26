@@ -39,6 +39,7 @@ export function ProjectWorkSummaryCard({
             <th>Days</th>
             <th>OT</th>
             <th>Amount</th>
+            {projectTotals.some(total => total.advancePay > 0) ? <th>Advance</th> : null}
           </tr>
         </thead>
         <tbody>
@@ -64,11 +65,17 @@ export function ProjectWorkSummaryCard({
               <td>{total.regularDays}d</td>
               <td>{formatOtHours(total.otHours)}</td>
               <td>{formatInr(total.totalPay)}</td>
+              {projectTotals.some(row => row.advancePay > 0) ? (
+                <td>{total.advancePay > 0 ? formatInr(total.advancePay) : '—'}</td>
+              ) : null}
             </tr>
           ))}
           <tr className="hr-salary__summary-total-row">
             <td colSpan={4}>Total Earned</td>
             <td>{formatInr(earnedSalary)}</td>
+            {projectTotals.some(total => total.advancePay > 0) ? (
+              <td>{formatInr(projectTotals.reduce((sum, total) => sum + total.advancePay, 0))}</td>
+            ) : null}
           </tr>
         </tbody>
       </table>

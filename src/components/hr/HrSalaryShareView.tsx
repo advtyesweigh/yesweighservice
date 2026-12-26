@@ -83,7 +83,7 @@ export type HrSalaryShareEditHandlers = {
   onAddReceipt: (date: string, kind: HrSalaryReceiptKind) => void;
   onPatchReceipt: (
     entryId: string,
-    patch: Partial<Pick<HrSalaryReceiptEntry, 'amount' | 'note' | 'kind'>>,
+    patch: Partial<Pick<HrSalaryReceiptEntry, 'amount' | 'note' | 'kind' | 'projectId'>>,
   ) => void;
   onRemoveReceipt: (entryId: string) => void;
 };
@@ -270,6 +270,7 @@ export function HrSalaryShareView({
       workShiftEntries,
       dayJoinEntries,
       calc.hourlyRate,
+      receiptEntries,
     ),
     [
       projects,
@@ -283,6 +284,7 @@ export function HrSalaryShareView({
       calc.hourlyRate,
       workShiftEntries,
       dayJoinEntries,
+      receiptEntries,
     ],
   );
   const otPaySplit = useMemo(
@@ -682,6 +684,7 @@ export function HrSalaryShareView({
           earnedSalary={calc.earnedSalary}
           expenseEntries={expenseEntries}
           receiptEntries={receiptEntries}
+          projects={projects}
           onLineClick={editable ? date => selectDate(date) : undefined}
           downloadFileName={`${displayName
             .trim()

@@ -768,15 +768,18 @@ export const HrSalaryCalculationPage: React.FC<Props> = ({ basePath: _basePath }
     if (!canEdit) return;
     const draft = drafts[uid];
     if (!draft) return;
+    const projectId = kind === 'salary_advance'
+      ? (activeProjectId ?? draft.projects[0]?.id ?? null)
+      : null;
     updateDraft(uid, {
-      receiptEntries: [...draft.receiptEntries, createSalaryReceiptEntry(date, kind)],
+      receiptEntries: [...draft.receiptEntries, createSalaryReceiptEntry(date, kind, 0, '', projectId)],
     });
   };
 
   const patchReceiptEntry = (
     uid: string,
     entryId: string,
-    patch: Partial<Pick<HrSalaryReceiptEntry, 'amount' | 'note' | 'kind'>>,
+    patch: Partial<Pick<HrSalaryReceiptEntry, 'amount' | 'note' | 'kind' | 'projectId'>>,
   ) => {
     const draft = drafts[uid];
     if (!draft) return;
@@ -1247,6 +1250,7 @@ export const HrSalaryCalculationPage: React.FC<Props> = ({ basePath: _basePath }
                 draft.workShiftEntries,
                 draft.dayJoinEntries,
                 calc.hourlyRate,
+                draft.receiptEntries,
               );
               const projectSharePercents = projectWorkSharePercents(projectTotals);
               const otPaySplit = computeOvertimePayWithMakeup(
@@ -1775,6 +1779,7 @@ export const HrSalaryCalculationPage: React.FC<Props> = ({ basePath: _basePath }
                               earnedSalary={calc.earnedSalary}
                               expenseEntries={draft.expenseEntries}
                               receiptEntries={draft.receiptEntries}
+                              projects={draft.projects}
                               onLineClick={date => selectDay(row.staffUid, date, true)}
                               downloadFileName={`${row.displayName
                                 .trim()

@@ -93,6 +93,8 @@ export type HrSalaryReceiptEntry = {
   kind: HrSalaryReceiptKind;
   amount: number;
   note: string;
+  /** Project a salary advance was taken from. Null for reimbursements. */
+  projectId?: string | null;
 };
 
 export type HrSalaryMonthRecord = {
@@ -261,6 +263,9 @@ export type HrExpenseSettlementLine = {
   balance: number;
   /** Individual expenses when this line aggregates a day (hover split-up). */
   parts?: HrExpenseSettlementLinePart[];
+  /** Project a salary advance was taken from. */
+  projectId?: string | null;
+  projectName?: string | null;
 };
 
 /** Assumed working hours in a payable day (for hourly OT rate). */

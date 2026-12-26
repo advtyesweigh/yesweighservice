@@ -10,6 +10,7 @@ import type {
   HrExpenseSettlement,
   HrExpenseSettlementLine,
   HrExpenseSettlementLineKind,
+  HrSalaryProject,
   HrSalaryReceiptEntry,
 } from '../../types/hr-salary';
 
@@ -48,6 +49,7 @@ export type ExpenseSettlementCardProps = {
   earnedSalary: number;
   expenseEntries: HrExpenseEntry[];
   receiptEntries: HrSalaryReceiptEntry[];
+  projects?: HrSalaryProject[];
   /** Opens the day editor when a line is clicked (admin). */
   onLineClick?: (date: string) => void;
   /** Suggested download filename (`.jpg` appended if missing). */
@@ -59,14 +61,15 @@ export function ExpenseSettlementCard({
   earnedSalary,
   expenseEntries,
   receiptEntries,
+  projects = [],
   onLineClick,
   downloadFileName,
 }: ExpenseSettlementCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [downloading, setDownloading] = useState(false);
   const lines = useMemo(
-    () => buildExpenseSettlementLines(expenseEntries, receiptEntries),
-    [expenseEntries, receiptEntries],
+    () => buildExpenseSettlementLines(expenseEntries, receiptEntries, projects),
+    [expenseEntries, receiptEntries, projects],
   );
   const clickable = Boolean(onLineClick);
 
@@ -173,6 +176,9 @@ export function ExpenseSettlementCard({
                         <span className={`hr-salary__expense-kind is-${line.kind}`}>
                           {KIND_LABEL[line.kind]}
                         </span>
+                        {line.projectName ? (
+                          <span className="hr-salary__expense-note">{line.projectName}</span>
+                        ) : null}
                         {noteLabel ? (
                           <span className="hr-salary__expense-note">{noteLabel}</span>
                         ) : null}

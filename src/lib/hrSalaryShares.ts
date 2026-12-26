@@ -162,6 +162,9 @@ function mapShareDoc(token: string, data: Record<string, unknown>): HrSalaryShar
           kind: row.kind === 'salary_advance' ? 'salary_advance' as const : 'reimbursement' as const,
           amount: Math.max(0, Number(row.amount) || 0),
           note: String(row.note ?? '').trim().slice(0, 120),
+          projectId: row.kind === 'salary_advance' && row.projectId != null && String(row.projectId).trim() !== ''
+            ? String(row.projectId).trim()
+            : null,
         };
       }).filter(e => e.id && e.date)
     : [];

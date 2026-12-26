@@ -207,16 +207,25 @@ function normalizeExpenseEntries(raw, key) {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-function normalizeSalaryReceiptEntries(raw, key) {
+function normalizeSalaryReceiptEntries(raw, key, projectIds) {
   if (!Array.isArray(raw)) return [];
   return raw
-    .map(row => ({
-      id: String(row?.id ?? '').trim() || randomUUID(),
-      date: String(row?.date ?? '').trim(),
-      kind: row?.kind === 'salary_advance' ? 'salary_advance' : 'reimbursement',
-      amount: Math.max(0, Number(row?.amount) || 0),
-      note: String(row?.note ?? '').trim().slice(0, 120),
-    }))
+    .map(row => {
+      const kind = row?.kind === 'salary_advance' ? 'salary_advance' : 'reimbursement';
+      const rawProject = row?.projectId != null && String(row.projectId).trim() !== ''
+        ? String(row.projectId).trim()
+        : null;
+      return {
+        id: String(row?.id ?? '').trim() || randomUUID(),
+        date: String(row?.date ?? '').trim(),
+        kind,
+        amount: Math.max(0, Number(row?.amount) || 0),
+        note: String(row?.note ?? '').trim().slice(0, 120),
+        projectId: kind === 'salary_advance' && rawProject && projectIds.has(rawProject)
+          ? rawProject
+          : null,
+      };
+    })
     // Keep amount=0 draft rows so "Add reimbursement/advance" survives autosave.
     .filter(e => e.date.startsWith(key))
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -256,7 +265,7 @@ export async function updatePublicSalaryShare(payload = {}) {
   const dayJoinEntries = normalizeDayJoinEntries(payload.dayJoinEntries, key);
   const worklogEntries = normalizeWorklogEntries(payload.worklogEntries, key);
   const expenseEntries = normalizeExpenseEntries(payload.expenseEntries, key);
-  const receiptEntries = normalizeSalaryReceiptEntries(payload.receiptEntries, key);
+  const receiptEntries = normalizeSalaryReceiptEntries(payload.receiptEntries, key, projectIds);
   const workShiftEntries = normalizeWorkShifts(payload.workShiftEntries, key, projectIds);
   const shiftDates = new Set(workShiftEntries.map(e => e.date));
   // Whole-day XOR daytime shifts: drop whole-day rows for dates that have shifts.

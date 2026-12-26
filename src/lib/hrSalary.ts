@@ -345,6 +345,7 @@ export function createSalaryReceiptEntry(
   kind: HrSalaryReceiptEntry['kind'] = 'reimbursement',
   amount = 0,
   note = '',
+  projectId: string | null = null,
 ): HrSalaryReceiptEntry {
   return {
     id: newOvertimeEntryId(),
@@ -352,6 +353,7 @@ export function createSalaryReceiptEntry(
     kind,
     amount: Math.max(0, Number(amount) || 0),
     note: note.trim().slice(0, 120),
+    projectId: kind === 'salary_advance' ? (projectId || null) : null,
   };
 }
 
@@ -379,16 +381,29 @@ export function normalizeExpenseEntries(
 export function normalizeSalaryReceiptEntries(
   entries: HrSalaryReceiptEntry[],
   period: HrSalaryPeriod,
+  projectIds?: Set<string>,
 ): HrSalaryReceiptEntry[] {
   const key = salaryPeriodKey(period);
   return entries
-    .map(entry => ({
-      id: String(entry.id || newOvertimeEntryId()),
-      date: String(entry.date || '').trim(),
-      kind: entry.kind === 'salary_advance' ? 'salary_advance' as const : 'reimbursement' as const,
-      amount: Math.max(0, Number(entry.amount) || 0),
-      note: String(entry.note ?? '').trim().slice(0, 120),
-    }))
+    .map(entry => {
+      const kind = entry.kind === 'salary_advance' ? 'salary_advance' as const : 'reimbursement' as const;
+      const rawProject = entry.projectId != null && String(entry.projectId).trim() !== ''
+        ? String(entry.projectId).trim()
+        : null;
+      const projectId = kind === 'salary_advance'
+        && rawProject
+        && (!projectIds || projectIds.has(rawProject))
+        ? rawProject
+        : null;
+      return {
+        id: String(entry.id || newOvertimeEntryId()),
+        date: String(entry.date || '').trim(),
+        kind,
+        amount: Math.max(0, Number(entry.amount) || 0),
+        note: String(entry.note ?? '').trim().slice(0, 120),
+        projectId,
+      };
+    })
     // Keep amount=0 draft rows so "Add reimbursement/advance" survives autosave.
     .filter(entry => entry.date.startsWith(key))
     .sort((a, b) => {
@@ -444,7 +459,9 @@ export function computeExpenseSettlement(
 export function buildExpenseSettlementLines(
   expenseEntries: HrExpenseEntry[],
   receiptEntries: HrSalaryReceiptEntry[],
+  projects: HrSalaryProject[] = [],
 ): HrExpenseSettlementLine[] {
+  const projectNameById = new Map(projects.map(project => [project.id, project.name]));
   const expensesByDate = new Map<string, HrExpenseEntry[]>();
   for (const entry of expenseEntries) {
     if (!(entry.amount > 0)) continue;
@@ -476,14 +493,19 @@ export function buildExpenseSettlementLines(
 
   const receiptLines: Omit<HrExpenseSettlementLine, 'balance'>[] = receiptEntries
     .filter(entry => entry.amount > 0)
-    .map(entry => ({
-      id: entry.id,
-      date: entry.date,
-      kind: entry.kind,
-      note: entry.note?.trim() || null,
-      amount: entry.amount,
-      sign: '−' as const,
-    }));
+    .map(entry => {
+      const projectId = entry.kind === 'salary_advance' ? (entry.projectId || null) : null;
+      return {
+        id: entry.id,
+        date: entry.date,
+        kind: entry.kind,
+        note: entry.note?.trim() || null,
+        amount: entry.amount,
+        sign: '−' as const,
+        projectId,
+        projectName: projectId ? (projectNameById.get(projectId) ?? null) : null,
+      };
+    });
 
   const lines = [...expenseLines, ...receiptLines].sort(
     (a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind),
@@ -1020,6 +1042,8 @@ export type HrProjectWorkTotal = {
   otHours: number;
   otPay: number;
   totalPay: number;
+  /** Salary advances recorded against this project. */
+  advancePay: number;
 };
 
 function emptyProjectTotal(
@@ -1036,6 +1060,7 @@ function emptyProjectTotal(
     otHours: 0,
     otPay: 0,
     totalPay: 0,
+    advancePay: 0,
   };
 }
 
@@ -1052,6 +1077,7 @@ export function projectWorkTotals(
   workShiftEntries: HrWorkShiftEntry[] = [],
   dayJoinEntries: HrDayJoinEntry[] = [],
   hourlyRate = perDaySalary / HR_SALARY_HOURS_PER_DAY,
+  receiptEntries: HrSalaryReceiptEntry[] = [],
 ): HrProjectWorkTotal[] {
   const byId = new Map<string, HrProjectWorkTotal>();
   for (const project of projects) {
@@ -1153,12 +1179,19 @@ export function projectWorkTotals(
     row.otPay = Math.round((row.otPay + split.billableOtHours * otHourlyRate) * 100) / 100;
   }
 
+  for (const entry of normalizeSalaryReceiptEntries(receiptEntries, period, new Set(projects.map(p => p.id)))) {
+    if (entry.kind !== 'salary_advance' || !(entry.amount > 0)) continue;
+    const projectId = entry.projectId && byId.has(entry.projectId) ? entry.projectId : null;
+    const row = projectId ? byId.get(projectId)! : ensureUnassigned();
+    row.advancePay = Math.round((row.advancePay + entry.amount) * 100) / 100;
+  }
+
   const rows = [...byId.values(), ...(unassigned ? [unassigned] : [])];
   for (const row of rows) {
     row.totalPay = Math.round((row.regularPay + row.otPay) * 100) / 100;
   }
   return rows.filter(row => (
-    row.regularDays > 0 || row.otHours > 0 || row.projectId != null
+    row.regularDays > 0 || row.otHours > 0 || row.advancePay > 0 || row.projectId != null
   ));
 }
 
@@ -1731,6 +1764,9 @@ function mapSalaryReceiptEntries(data: Record<string, unknown>): HrSalaryReceipt
       kind: row.kind === 'salary_advance' ? 'salary_advance' as const : 'reimbursement' as const,
       amount: Math.max(0, Number(row.amount) || 0),
       note: String(row.note ?? '').trim().slice(0, 120),
+      projectId: row.kind === 'salary_advance' && row.projectId != null && String(row.projectId).trim() !== ''
+        ? String(row.projectId).trim()
+        : null,
     };
   }).filter(e => e.date);
 }
@@ -1817,7 +1853,7 @@ export async function saveSalaryMonth(
   const dayJoinEntries = cleaned.dayJoinEntries;
   const worklogEntries = normalizeWorklogEntries(input.worklogEntries ?? [], period);
   const expenseEntries = normalizeExpenseEntries(input.expenseEntries ?? [], period);
-  const receiptEntries = normalizeSalaryReceiptEntries(input.receiptEntries ?? [], period);
+  const receiptEntries = normalizeSalaryReceiptEntries(input.receiptEntries ?? [], period, projectIds);
   const monthlySalary = Math.max(0, Number(input.monthlySalary) || 0);
   const rateDays = salaryRateDays(period.year, period.month, holidays);
   const perDaySalary = perDayFromMonthly(monthlySalary, rateDays);

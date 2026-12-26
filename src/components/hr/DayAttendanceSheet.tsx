@@ -86,7 +86,7 @@ export type DayAttendanceSheetProps = {
   onAddReceipt: (kind: HrSalaryReceiptKind) => void;
   onPatchReceipt: (
     entryId: string,
-    patch: Partial<Pick<HrSalaryReceiptEntry, 'amount' | 'note' | 'kind'>>,
+    patch: Partial<Pick<HrSalaryReceiptEntry, 'amount' | 'note' | 'kind' | 'projectId'>>,
   ) => void;
   onRemoveReceipt: (entryId: string) => void;
 };
@@ -190,6 +190,7 @@ function MoneyList({
   onRemove,
   removeLabel,
   showKind,
+  projects = [],
 }: {
   canEdit: boolean;
   rows: Array<{
@@ -197,23 +198,28 @@ function MoneyList({
     amount: number;
     note: string;
     kind?: HrSalaryReceiptKind;
+    projectId?: string | null;
   }>;
   onPatch: (
     entryId: string,
-    patch: Partial<{ amount: number; note: string; kind: HrSalaryReceiptKind }>,
+    patch: Partial<{ amount: number; note: string; kind: HrSalaryReceiptKind; projectId: string | null }>,
   ) => void;
   onRemove: (entryId: string) => void;
   removeLabel: string;
   showKind?: boolean;
+  projects?: HrSalaryProject[];
 }) {
   return (
     <ul className="hr-salary__money-list">
-      {rows.map(entry => (
+      {rows.map(entry => {
+        const isAdvance = (entry.kind ?? 'reimbursement') === 'salary_advance';
+        return (
         <li
           key={entry.id}
           className={[
             'hr-salary__money-row',
             showKind ? 'has-kind' : '',
+            showKind && isAdvance ? 'has-project' : '',
           ].filter(Boolean).join(' ')}
         >
           {showKind ? (
@@ -223,12 +229,36 @@ function MoneyList({
                 className="input-field"
                 value={entry.kind ?? 'reimbursement'}
                 disabled={!canEdit}
-                onChange={e => onPatch(entry.id, {
-                  kind: e.target.value === 'salary_advance' ? 'salary_advance' : 'reimbursement',
-                })}
+                onChange={e => {
+                  const kind = e.target.value === 'salary_advance' ? 'salary_advance' : 'reimbursement';
+                  onPatch(entry.id, {
+                    kind,
+                    projectId: kind === 'salary_advance'
+                      ? (entry.projectId || projects[0]?.id || null)
+                      : null,
+                  });
+                }}
               >
                 <option value="reimbursement">Reimburse</option>
                 <option value="salary_advance">Advance</option>
+              </select>
+            </label>
+          ) : null}
+          {showKind && isAdvance ? (
+            <label>
+              <span>Project</span>
+              <select
+                className="input-field"
+                value={entry.projectId ?? ''}
+                disabled={!canEdit}
+                onChange={e => onPatch(entry.id, {
+                  projectId: e.target.value || null,
+                })}
+              >
+                <option value="">Unassigned</option>
+                {projects.map(project => (
+                  <option key={project.id} value={project.id}>{project.name}</option>
+                ))}
               </select>
             </label>
           ) : null}
@@ -266,7 +296,8 @@ function MoneyList({
             </button>
           ) : null}
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }
@@ -789,6 +820,7 @@ export function DayAttendanceSheet({
                 onRemove={onRemoveReceipt}
                 removeLabel="Remove receipt"
                 showKind
+                projects={projects}
               />
             </ExtraFilled>
           )}
