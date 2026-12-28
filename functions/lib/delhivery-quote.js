@@ -30,6 +30,18 @@ function asNumber(raw) {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Delhivery B2B returns a row with center "NSZ" for non-serviceable pins. */
+export function isDelhiveryNszCenter(center) {
+  return String(center ?? '').trim().toUpperCase() === 'NSZ';
+}
+
+export function delhiveryNszError(pincode) {
+  const pin = String(pincode || '').replace(/\D/g, '');
+  return pin.length === 6
+    ? `Pincode ${pin} is not serviceable on Delhivery (NSZ).`
+    : 'Pincode is not serviceable (NSZ).';
+}
+
 /**
  * @param {FirebaseFirestore.Firestore} db
  * @param {{ pincode: string, weightG?: number | null }} input
@@ -106,16 +118,17 @@ export async function checkDelhiveryPincodeServiceability(db, input) {
       : [];
   }
 
-  const serviceable = Boolean(info);
+  const center = info?.center != null ? String(info.center) : null;
+  const serviceable = Boolean(info) && !isDelhiveryNszCenter(center);
   const failOnDemand = failList.includes(pincode);
 
   return {
     ok: true,
     serviceable,
     failOnDemand,
-    error: serviceable ? null : 'Pincode is not serviceable (NSZ).',
+    error: serviceable ? null : delhiveryNszError(pincode),
     pincode,
-    center: info?.center != null ? String(info.center) : null,
+    center,
     city: info?.city != null ? String(info.city) : null,
     state: info?.state != null ? String(info.state) : null,
     oda: typeof info?.oda === 'boolean' ? info.oda : null,
@@ -202,38 +215,56 @@ export async function quoteDelhiveryLane(db, input) {
     pincode: destinationPin,
     weightG,
   });
+  const destinationNsz = serviceability.ok === true && serviceability.serviceable === false;
 
-  const tat = originPin.length === 6 && destinationPin.length === 6
-    ? await fetchDelhiveryTat(db, { originPin, destinationPin })
-    : {
+  const tat = destinationNsz
+    ? {
       ok: false,
       tatDays: null,
-      error: originPin.length === 6 ? null : 'Origin pincode needed for TAT.',
+      error: serviceability.error || delhiveryNszError(destinationPin),
       originPin,
       destinationPin,
-    };
+    }
+    : originPin.length === 6 && destinationPin.length === 6
+      ? await fetchDelhiveryTat(db, { originPin, destinationPin })
+      : {
+        ok: false,
+        tatDays: null,
+        error: originPin.length === 6 ? null : 'Origin pincode needed for TAT.',
+        originPin,
+        destinationPin,
+      };
 
   const freightMode = delhiveryFreightModeForApi(
     normalizeDelhiveryFreightBillingMode(input.freightBillingMode) || 'btc',
   );
 
-  const estimate = includeEstimate && originPin.length === 6 && destinationPin.length === 6
-    ? await fetchDelhiveryFreightEstimate(db, {
-      sourcePin: originPin,
-      consigneePin: destinationPin,
-      weightG,
-      invAmount: input.invAmount,
-      dimensions: input.dimensions,
-      freightMode,
-    })
-    : {
+  const estimate = destinationNsz
+    ? {
       ok: false,
-      error: includeEstimate ? 'Origin and destination pins required for estimate.' : null,
+      error: serviceability.error || delhiveryNszError(destinationPin),
       total: null,
       preTax: null,
       toPay: null,
       chargedWt: null,
-    };
+    }
+    : includeEstimate && originPin.length === 6 && destinationPin.length === 6
+      ? await fetchDelhiveryFreightEstimate(db, {
+        sourcePin: originPin,
+        consigneePin: destinationPin,
+        weightG,
+        invAmount: input.invAmount,
+        dimensions: input.dimensions,
+        freightMode,
+      })
+      : {
+        ok: false,
+        error: includeEstimate ? 'Origin and destination pins required for estimate.' : null,
+        total: null,
+        preTax: null,
+        toPay: null,
+        chargedWt: null,
+      };
 
   return {
     ok: serviceability.ok || tat.ok || estimate.ok,

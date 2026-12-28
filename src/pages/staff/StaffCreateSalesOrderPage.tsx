@@ -36,6 +36,7 @@ import type { LogisticsPartnerId } from '../../constants/logisticsPartners';
 import { useBlueDartPincode } from '../../hooks/useBlueDartPincode';
 import { useDelhiveryLiveFreightQuote } from '../../hooks/useDelhiveryLiveFreightQuote';
 import { selectedPartnerIsDelhivery } from '../../lib/delhiveryCartFreight';
+import { delhiveryNszError } from '../../lib/delhiveryQuote';
 import { loadLogisticsCourierRates } from '../../lib/logisticsCourierRates';
 import { loadLogisticsSettings } from '../../lib/logisticsSettings';
 import {
@@ -1238,6 +1239,10 @@ export const StaffCreateSalesOrderPage: React.FC = () => {
     }
     if ((needsSpareSalespersonPicker || cartHasSpare) && !spareSalespersonId.trim()) {
       setError('Choose Shibin or Farook for the spare sales order.');
+      return;
+    }
+    if (selectedPartnerIsDelhivery(freightEstimate) && delhiveryLive.notServiceable) {
+      setError(`${delhiveryNszError(delhiveryLive.destinationPin)} Choose another courier.`);
       return;
     }
     if (

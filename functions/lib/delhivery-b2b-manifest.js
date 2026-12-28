@@ -15,6 +15,10 @@
 
 import { getValidDelhiveryJwt, loadDelhiveryB2bPublicConfig } from './delhivery-b2b.js';
 import { delhiveryFreightModeForApi, delhiveryLtlBaseUrl } from './delhivery-freight.js';
+import {
+  checkDelhiveryPincodeServiceability,
+  delhiveryNszError,
+} from './delhivery-quote.js';
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -570,13 +574,17 @@ function extractErrorMessage(json, text, status) {
   const nested = err && typeof err === 'object'
     ? (err.message || err.msg || err.detail)
     : err;
-  return String(
+  const raw = String(
     nested
     || json?.message
     || json?.data?.message
     || text
     || `Delhivery manifest failed (${status})`,
   );
+  if (/destination center is NSZ|pincode error.+NSZ|\bNSZ\b/i.test(raw)) {
+    return 'Destination pincode is not serviceable on Delhivery (NSZ). Switch courier partner.';
+  }
+  return raw;
 }
 
 /**
@@ -806,6 +814,22 @@ export async function bookDelhiveryB2bShipment(db, input, options = {}) {
   const config = await loadDelhiveryB2bPublicConfig(db);
   if (!config.passwordSet) {
     throw new Error('Delhivery B2B credentials are not configured.');
+  }
+
+  const destPin = String(input?.consignee?.pincode || '').replace(/\D/g, '');
+  if (destPin.length === 6) {
+    const weightKg = Array.isArray(input?.boxes)
+      ? input.boxes.reduce((sum, box) => sum + (Number(box?.weightKg) || 0), 0)
+      : 0;
+    const serviceability = await checkDelhiveryPincodeServiceability(db, {
+      pincode: destPin,
+      weightG: weightKg > 0 ? Math.round(weightKg * 1000) : 1000,
+    });
+    if (serviceability.ok && serviceability.serviceable === false) {
+      throw new Error(
+        `${delhiveryNszError(destPin)} Switch courier partner.`,
+      );
+    }
   }
 
   const payload = buildDelhiveryB2bManifestPayload(input);

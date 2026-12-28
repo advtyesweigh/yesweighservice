@@ -59,6 +59,7 @@ import {
 } from '../../lib/dealerStaffOrders';
 import { isStaffAttributedCartLine } from '../../lib/dealerSharedCart';
 import { selectedPartnerIsDelhivery } from '../../lib/delhiveryCartFreight';
+import { delhiveryNszError } from '../../lib/delhiveryQuote';
 import {
   summarizeSegmentSiteBuckets,
 } from '../../lib/salesOrderSegments';
@@ -440,6 +441,14 @@ const DealerCartPage: React.FC = () => {
           ? 'Select or enter a complete shipping address before submitting for approval.'
           : 'Select or enter a complete shipping address before placing the order.',
       );
+      return;
+    }
+    if (
+      !cartIsSpareOnly
+      && selectedPartnerIsDelhivery(freightEstimate)
+      && delhiveryLive.notServiceable
+    ) {
+      window.alert(`${delhiveryNszError(delhiveryLive.destinationPin)} Choose another courier.`);
       return;
     }
     if (

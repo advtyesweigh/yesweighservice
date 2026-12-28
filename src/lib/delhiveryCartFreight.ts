@@ -179,7 +179,16 @@ function expandDelhiveryCourierOptions(
     }
     // Already split (idempotent).
     if (opt.freightBillingMode === 'btc' || opt.freightBillingMode === 'fod') {
-      out.push(opt);
+      if (meta.notServiceable) {
+        out.push({
+          ...opt,
+          enabled: false,
+          disabledReason: meta.error || 'Destination not serviceable on Delhivery',
+          estimatedTotalInr: 0,
+        });
+      } else {
+        out.push(opt);
+      }
       continue;
     }
 

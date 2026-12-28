@@ -75,7 +75,7 @@ export async function quoteDelhiveryLane(input: {
       { timeout: 60_000 },
     );
     const result = await fn(input);
-    return result.data;
+    return normalizeDelhiveryLaneQuote(result.data);
   } catch (err) {
     throw callableError(err, 'Could not quote Delhivery lane.');
   }
@@ -92,7 +92,7 @@ export async function checkDelhiveryPincodeServiceability(input: {
       { timeout: 45_000 },
     );
     const result = await fn(input);
-    return result.data;
+    return normalizeDelhiveryServiceability(result.data);
   } catch (err) {
     throw callableError(err, 'Could not check Delhivery serviceability.');
   }
@@ -119,4 +119,62 @@ export async function fetchDelhiveryTat(input: {
 export function pinFromText(raw: string | null | undefined): string {
   const match = /\b(\d{6})\b/.exec(String(raw ?? ''));
   return match?.[1] || '';
+}
+
+/** Delhivery B2B returns a row with center "NSZ" for non-serviceable pins. */
+export function isDelhiveryNszCenter(center: string | null | undefined): boolean {
+  return String(center ?? '').trim().toUpperCase() === 'NSZ';
+}
+
+export function delhiveryNszError(pincode?: string | null): string {
+  const pin = String(pincode ?? '').replace(/\D/g, '');
+  return pin.length === 6
+    ? `Pincode ${pin} is not serviceable on Delhivery (NSZ).`
+    : 'Pincode is not serviceable (NSZ).';
+}
+
+export function delhiveryServiceabilityIsNsz(
+  svc: Pick<DelhiveryServiceability, 'ok' | 'serviceable' | 'center'> | null | undefined,
+): boolean {
+  if (!svc) return false;
+  if (isDelhiveryNszCenter(svc.center)) return true;
+  return svc.ok === true && svc.serviceable === false;
+}
+
+export function normalizeDelhiveryServiceability(
+  svc: DelhiveryServiceability,
+): DelhiveryServiceability {
+  if (!delhiveryServiceabilityIsNsz(svc)) return svc;
+  return {
+    ...svc,
+    ok: true,
+    serviceable: false,
+    error: svc.error || delhiveryNszError(svc.pincode),
+  };
+}
+
+export function normalizeDelhiveryLaneQuote(quote: DelhiveryLaneQuote): DelhiveryLaneQuote {
+  const serviceability = normalizeDelhiveryServiceability(quote.serviceability);
+  if (!delhiveryServiceabilityIsNsz(serviceability)) {
+    return { ...quote, serviceability };
+  }
+  const error = serviceability.error || delhiveryNszError(quote.destinationPin);
+  return {
+    ...quote,
+    serviceability,
+    tat: {
+      ...quote.tat,
+      ok: false,
+      tatDays: null,
+      error,
+    },
+    estimate: {
+      ok: false,
+      error,
+      totalInr: null,
+      preTaxInr: null,
+      toPayInr: null,
+      chargedWeightKg: null,
+    },
+  };
 }

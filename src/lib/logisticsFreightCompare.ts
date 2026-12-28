@@ -27,6 +27,7 @@ import type { InventorySite } from './salesOrderSegments';
 import { fetchAdminInvoiceDetail } from './admin-invoices';
 import { quoteBlueDartParcels } from './blueDartQuote';
 import {
+  delhiveryServiceabilityIsNsz,
   pinFromText,
   quoteDelhiveryLane,
   type DelhiveryQuoteDimension,
@@ -928,11 +929,11 @@ export async function quoteLiveDelhiveryFreightForInvoice(input: {
       freightBillingMode,
       includeEstimate: true,
     });
-    if (quote.serviceability.ok && quote.serviceability.serviceable === false) {
+    if (delhiveryServiceabilityIsNsz(quote.serviceability)) {
       return {
         totalInr: null,
         chargeableKg: weightKg || null,
-        note: 'Delhivery not serviceable for this PIN',
+        note: quote.serviceability.error || 'Delhivery not serviceable for this PIN',
       };
     }
     const preTax = quote.estimate.preTaxInr ?? quote.estimate.totalInr;

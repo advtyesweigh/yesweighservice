@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock3, IndianRupee, Loader2, MapPin } from 'lucide-react';
 import { formatCurrency } from '../../lib/catalog';
 import {
+  delhiveryServiceabilityIsNsz,
   pinFromText,
   quoteDelhiveryLane,
   type DelhiveryLaneQuote,
@@ -81,7 +82,13 @@ export const DelhiveryQuoteStrip: React.FC<Props> = ({
           if (cancelled) return;
           setQuote(next);
           const preTax = next.estimate.preTaxInr ?? next.estimate.totalInr;
-          if (next.estimate.ok && preTax != null && Number.isFinite(preTax) && preTax > 0) {
+          if (
+            !delhiveryServiceabilityIsNsz(next.serviceability)
+            && next.estimate.ok
+            && preTax != null
+            && Number.isFinite(preTax)
+            && preTax > 0
+          ) {
             const key = `${dest}:${origin}:${weightG}:${freightBillingMode}:${Math.round(preTax)}`;
             if (lastEstimateKey.current !== key) {
               lastEstimateKey.current = key;
@@ -118,6 +125,7 @@ export const DelhiveryQuoteStrip: React.FC<Props> = ({
   const svc = quote?.serviceability;
   const tat = quote?.tat;
   const est = quote?.estimate;
+  const nsz = delhiveryServiceabilityIsNsz(svc);
   const displayFreight = est?.preTaxInr ?? est?.totalInr ?? null;
 
   return (
@@ -143,7 +151,7 @@ export const DelhiveryQuoteStrip: React.FC<Props> = ({
           <span>
             {loading && !svc
               ? 'Checking serviceability…'
-              : svc?.serviceable
+              : svc && !nsz && svc.serviceable
                 ? (
                   <>
                     <CheckCircle2 size={13} className="delhivery-quote-strip__ok" aria-hidden />
@@ -163,6 +171,7 @@ export const DelhiveryQuoteStrip: React.FC<Props> = ({
                 )}
           </span>
         </li>
+        {nsz ? null : (
         <li>
           <Clock3 size={14} aria-hidden />
           <span>
@@ -175,7 +184,8 @@ export const DelhiveryQuoteStrip: React.FC<Props> = ({
                   : (tat?.error || 'TAT unavailable')}
           </span>
         </li>
-        {includeEstimate ? (
+        )}
+        {includeEstimate && !nsz ? (
           <li>
             <IndianRupee size={14} aria-hidden />
             <span>

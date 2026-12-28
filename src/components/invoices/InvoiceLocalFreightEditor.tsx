@@ -188,6 +188,9 @@ export const InvoiceLocalFreightEditor: React.FC<Props> = ({
           const pickup = isLocalFreightPickupSku(option.sku);
           const liveApi = partnerUsesLiveDelhiveryQuote(option.partnerId);
           const diff = pickup || liveApi ? null : (quote?.differenceInr ?? null);
+          const delhiveryNsz = liveApi
+            && quote?.actualFreightInr == null
+            && /not serviceable|NSZ/i.test(quote?.note || '');
           return (
             <div
               key={option.sku}
@@ -198,9 +201,9 @@ export const InvoiceLocalFreightEditor: React.FC<Props> = ({
                 role="radio"
                 aria-checked={selected}
                 className="freight-partner-picker__main"
-                disabled={busy}
+                disabled={busy || (delhiveryNsz && !selected)}
                 onClick={() => {
-                  if (selected) return;
+                  if (selected || delhiveryNsz) return;
                   onSelect(option.sku);
                 }}
               >

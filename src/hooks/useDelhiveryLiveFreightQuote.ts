@@ -7,6 +7,7 @@ import {
   selectedPartnerIsDelhivery,
 } from '../lib/delhiveryCartFreight';
 import {
+  delhiveryServiceabilityIsNsz,
   pinFromText,
   quoteDelhiveryLane,
   type DelhiveryLaneQuote,
@@ -34,6 +35,7 @@ export type DelhiveryLiveFreightQuoteState = {
   fodPreTaxInr: number | null;
   /** Rate-card estimate with Delhivery option/site totals overlaid. */
   estimateWithLive: StCourierCartFreightEstimate | null;
+  notServiceable: boolean;
   originPin: string;
   destinationPin: string;
   showStrip: boolean;
@@ -138,6 +140,8 @@ export function useDelhiveryLiveFreightQuote(input: Input): DelhiveryLiveFreight
   const preTaxInr = useMemo(() => preTaxFromQuote(quote), [quote]);
   const fodPreTaxInr = useMemo(() => preTaxFromQuote(fodQuote), [fodQuote]);
 
+  const notServiceable = delhiveryServiceabilityIsNsz(quote?.serviceability);
+
   const estimateWithLive = useMemo(() => {
     if (!input.estimate) return null;
     if (!enabled) return input.estimate;
@@ -148,7 +152,7 @@ export function useDelhiveryLiveFreightQuote(input: Input): DelhiveryLiveFreight
         || quote?.serviceability.error
         || fodQuote?.estimate.error
         || null,
-      notServiceable: quote?.serviceability.ok === true && quote.serviceability.serviceable === false,
+      notServiceable,
       freightBillingMode,
       fodPreTaxInr,
     });
@@ -162,6 +166,7 @@ export function useDelhiveryLiveFreightQuote(input: Input): DelhiveryLiveFreight
     quote,
     fodQuote,
     freightBillingMode,
+    notServiceable,
   ]);
 
   return {
@@ -171,6 +176,7 @@ export function useDelhiveryLiveFreightQuote(input: Input): DelhiveryLiveFreight
     preTaxInr,
     fodPreTaxInr,
     estimateWithLive,
+    notServiceable,
     originPin,
     destinationPin,
     showStrip: enabled && (

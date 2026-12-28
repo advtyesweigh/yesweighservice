@@ -121,7 +121,12 @@ import {
   parseBlueDartAlreadyGenerated,
 } from '../../lib/blueDartApi';
 import { blueDartPickupPinForSite } from '../../constants/blueDartPickup';
-import { pinFromText } from '../../lib/delhiveryQuote';
+import {
+  checkDelhiveryPincodeServiceability,
+  delhiveryNszError,
+  delhiveryServiceabilityIsNsz,
+  pinFromText,
+} from '../../lib/delhiveryQuote';
 import { fetchAdminInvoiceDetail } from '../../lib/admin-invoices';
 import { resolveInvoiceFreightBillingMode } from '../../lib/logisticsPrefill';
 import {
@@ -471,6 +476,7 @@ export const BookCourierFlow: React.FC<BookCourierFlowProps> = ({
   });
   const [bookingDelhivery, setBookingDelhivery] = useState(false);
   const [delhiveryBookError, setDelhiveryBookError] = useState('');
+  const [delhiveryDestNsz, setDelhiveryDestNsz] = useState(false);
   const [bookingBlueDart, setBookingBlueDart] = useState(false);
   const [blueDartBookError, setBlueDartBookError] = useState('');
   const [cancellingBlueDart, setCancellingBlueDart] = useState(false);
@@ -1245,6 +1251,19 @@ export const BookCourierFlow: React.FC<BookCourierFlowProps> = ({
       if (!pin) {
         throw new Error('Delivery address needs a 6-digit pincode for Delhivery booking.');
       }
+      const weightKg = draftRef.current.boxes.reduce(
+        (sum, box) => sum + (Number.parseFloat(box.weightKg) || 0),
+        0,
+      );
+      const serviceability = await checkDelhiveryPincodeServiceability({
+        pincode: pin,
+        weightG: Math.max(1, Math.round((weightKg || 1) * 1000)),
+      });
+      if (delhiveryServiceabilityIsNsz(serviceability)) {
+        throw new Error(
+          `${delhiveryNszError(pin)} Switch courier partner on the invoice.`,
+        );
+      }
       const fromAddress = (fromAddresses[draftRef.current.shipFromSite] ?? '').trim();
       const siteContact = fromSiteContacts[draftRef.current.shipFromSite] ?? { phone: '', gstin: '' };
       const shipperPhone = phoneDigitsForCourier(siteContact.phone)
@@ -1419,7 +1438,12 @@ export const BookCourierFlow: React.FC<BookCourierFlowProps> = ({
       }));
       return true;
     } catch (err) {
-      setDelhiveryBookError(err instanceof Error ? err.message : 'Could not book Delhivery LR.');
+      const message = err instanceof Error ? err.message : 'Could not book Delhivery LR.';
+      setDelhiveryBookError(
+        /NSZ|not serviceable/i.test(message) && !/Switch courier partner/i.test(message)
+          ? `${message} Switch courier partner on the invoice.`
+          : message,
+      );
       return false;
     } finally {
       setBookingDelhivery(false);
@@ -1903,6 +1927,23 @@ export const BookCourierFlow: React.FC<BookCourierFlowProps> = ({
     ? pinFromText(deliveryAddressText)
     : '';
   const delhiveryOriginPin = pinFromText(fromAddresses[draft.shipFromSite] ?? '');
+  useEffect(() => {
+    if (!isDelhivery || delhiveryDestPin.length !== 6) {
+      setDelhiveryDestNsz(false);
+      return undefined;
+    }
+    let cancelled = false;
+    void checkDelhiveryPincodeServiceability({ pincode: delhiveryDestPin })
+      .then(svc => {
+        if (!cancelled) setDelhiveryDestNsz(delhiveryServiceabilityIsNsz(svc));
+      })
+      .catch(() => {
+        if (!cancelled) setDelhiveryDestNsz(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [delhiveryDestPin, isDelhivery]);
   const delhiveryQuoteDimensions = draft.boxes.map(box => ({
     length_cm: Math.max(1, Math.round(Number.parseFloat(box.lengthCm) || 30)),
     width_cm: Math.max(1, Math.round(Number.parseFloat(box.widthCm) || 30)),
@@ -1945,7 +1986,7 @@ export const BookCourierFlow: React.FC<BookCourierFlowProps> = ({
   }, [delhiveryResolvedContacts, isDelhivery, selectedDealer]);
   const canCreateDelhiveryLrn = !isDelhivery
     || Boolean(draft.consignmentNo.trim())
-    || delhiveryContactIssues.length === 0;
+    || (delhiveryContactIssues.length === 0 && !delhiveryDestNsz);
 
   const blueDartContactIssues = useMemo(() => {
     if (!isBlueDart) return [] as string[];
@@ -1967,7 +2008,9 @@ export const BookCourierFlow: React.FC<BookCourierFlowProps> = ({
   const confirmDelhiveryFromReview = useCallback(async () => {
     if (!canCreateDelhiveryLrn) {
       setDelhiveryBookError(
-        delhiveryContactIssues[0] || 'Phone is required before booking.',
+        delhiveryDestNsz
+          ? `${delhiveryNszError(delhiveryDestPin)} Switch courier partner on the invoice.`
+          : (delhiveryContactIssues[0] || 'Phone is required before booking.'),
       );
       return;
     }
@@ -1977,6 +2020,8 @@ export const BookCourierFlow: React.FC<BookCourierFlowProps> = ({
   }, [
     canCreateDelhiveryLrn,
     delhiveryContactIssues,
+    delhiveryDestNsz,
+    delhiveryDestPin,
     ensureDelhiveryLrn,
     handleConfirmShipment,
   ]);
@@ -3101,8 +3146,11 @@ export const BookCourierFlow: React.FC<BookCourierFlowProps> = ({
                 )}
               </div>
 
-              {isDelhivery && delhiveryBookError ? (
-                <p className="book-courier__slip-error" role="alert">{delhiveryBookError}</p>
+              {isDelhivery && (delhiveryBookError || delhiveryDestNsz) ? (
+                <p className="book-courier__slip-error" role="alert">
+                  {delhiveryBookError
+                    || `${delhiveryNszError(delhiveryDestPin)} Switch courier partner on the invoice.`}
+                </p>
               ) : null}
               {isBlueDart && blueDartBookError ? (
                 <p className="book-courier__slip-error" role="alert">
@@ -3412,7 +3460,9 @@ export const BookCourierFlow: React.FC<BookCourierFlowProps> = ({
                     : (isDelhivery
                       ? (canCreateDelhiveryLrn
                         ? (draft.consignmentNo.trim() ? 'Confirm shipment' : 'Create LR & Confirm')
-                        : 'Fix phone & GSTIN to continue')
+                        : (delhiveryDestNsz
+                          ? 'PIN not serviceable on Delhivery'
+                          : 'Fix phone & GSTIN to continue'))
                       : isBlueDart
                         ? (canCreateBlueDartAwb
                           ? (draft.consignmentNo.trim()
