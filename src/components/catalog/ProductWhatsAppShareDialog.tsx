@@ -9,6 +9,7 @@ import shareTagIconUrl from '../../assets/share-tag-icon.png';
 import { useAuth } from '../../context/AuthContext';
 import { db } from '../../firebase';
 import { openWhatsAppWithText, uploadWhatsAppShareCard } from '../../lib/whatsappShareCard';
+import { fetchRemoteImageBlob } from '../../lib/fastImageCache';
 import { isCatalogSparePartProduct } from '../../lib/catalog';
 import { loadMrpRules } from '../../lib/catalogProductSettings';
 import { calculateProductMrpForCatalogItem } from '../../lib/catalogMrp';
@@ -29,14 +30,33 @@ function WhatsAppIcon({ size = 16 }: { size?: number }) {
   );
 }
 
-function loadImage(src: string): Promise<HTMLImageElement | null> {
+function loadHtmlImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise(resolve => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
     img.src = src;
   });
+}
+
+async function loadImage(src: string): Promise<{ img: HTMLImageElement; objectUrl?: string } | null> {
+  if (!src) return null;
+  if (/^https?:\/\//i.test(src)) {
+    try {
+      const blob = await fetchRemoteImageBlob(src);
+      const objectUrl = URL.createObjectURL(blob);
+      const img = await loadHtmlImage(objectUrl);
+      if (!img) {
+        URL.revokeObjectURL(objectUrl);
+        return null;
+      }
+      return { img, objectUrl };
+    } catch {
+      return null;
+    }
+  }
+  const img = await loadHtmlImage(src);
+  return img ? { img } : null;
 }
 
 function roundRectPath(
@@ -467,10 +487,13 @@ async function buildShareCardBlob(
   const photoMaxW = innerW - photoPad * 2;
   const photoMaxH = sc(230);
   let photoImg: HTMLImageElement | null = null;
+  let photoObjectUrl: string | undefined;
   let photoDw = 0;
   let photoDh = 0;
   if (imageUrl) {
-    photoImg = await loadImage(imageUrl);
+    const loaded = await loadImage(imageUrl);
+    photoImg = loaded?.img ?? null;
+    photoObjectUrl = loaded?.objectUrl;
     if (photoImg && photoImg.width > 0 && photoImg.height > 0) {
       const scale = Math.min(photoMaxW / photoImg.width, photoMaxH / photoImg.height);
       photoDw = Math.round(photoImg.width * scale);
@@ -486,7 +509,10 @@ async function buildShareCardBlob(
   canvas.width = W * EXPORT_SCALE;
   canvas.height = H * EXPORT_SCALE;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Could not create share card.');
+  if (!ctx) {
+    if (photoObjectUrl) URL.revokeObjectURL(photoObjectUrl);
+    throw new Error('Could not create share card.');
+  }
   ctx.scale(EXPORT_SCALE, EXPORT_SCALE);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
@@ -562,6 +588,7 @@ async function buildShareCardBlob(
     ctx.textBaseline = 'middle';
     ctx.fillText('No image', innerL + innerW / 2, y + imgH / 2);
   }
+  if (photoObjectUrl) URL.revokeObjectURL(photoObjectUrl);
   y += imgH + sc(3);
 
   // --- SKU banner ---
@@ -570,7 +597,8 @@ async function buildShareCardBlob(
   const titleIcon = titleH - titleIconPad * 2;
   const title = (isSpareShare ? productName : `SKU: ${productSku}`).toUpperCase();
   const titleSlant = sc(18);
-  const tagImg = await loadImage(shareTagIconUrl);
+  const tagLoaded = await loadImage(shareTagIconUrl);
+  const tagImg = tagLoaded?.img ?? null;
   let titleFont = sc(14);
   ctx.font = `bold ${titleFont}px Arial, Helvetica, sans-serif`;
   const titleMaxTextW = sc(355) - sc(12) - titleIcon - sc(8) - sc(40) - titleSlant;

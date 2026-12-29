@@ -194,7 +194,17 @@ function base64ToBlob(base64: string, mimeType: string): Blob {
   return new Blob([bytes], { type: mimeType });
 }
 
-async function downloadImageBlob(url: string): Promise<Blob> {
+function corsCacheBustUrl(url: string): string {
+  try {
+    const parsed = new URL(url, typeof window !== 'undefined' ? window.location.href : 'https://local.invalid');
+    parsed.searchParams.set('_cors', '1');
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+async function fetchImageBlob(url: string): Promise<Blob | null> {
   try {
     const response = await fetch(url, {
       mode: 'cors',
@@ -206,7 +216,21 @@ async function downloadImageBlob(url: string): Promise<Blob> {
       if (blob.size > 0) return blob;
     }
   } catch {
-    // CORS (common on Capacitor) or network — try native HTTP next.
+    // Opaque SW cache / CORS — caller retries or uses native HTTP.
+  }
+  return null;
+}
+
+async function downloadImageBlob(url: string): Promise<Blob> {
+  const direct = await fetchImageBlob(url);
+  if (direct) return direct;
+
+  // Plain <img> loads can cache an opaque Storage response; a CORS fetch of the
+  // same URL then fails. A stable extra query misses that cache entry.
+  const busted = corsCacheBustUrl(url);
+  if (busted !== url) {
+    const retry = await fetchImageBlob(busted);
+    if (retry) return retry;
   }
 
   if (Capacitor.isNativePlatform()) {
@@ -229,6 +253,11 @@ async function downloadImageBlob(url: string): Promise<Blob> {
   }
 
   throw new Error('Could not download image.');
+}
+
+/** Original remote bytes for canvas / share cards (CORS-safe object URLs). */
+export async function fetchRemoteImageBlob(url: string): Promise<Blob> {
+  return downloadImageBlob(url);
 }
 
 function canvasToBlob(

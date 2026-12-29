@@ -3161,7 +3161,7 @@ export const ProductDetailView: React.FC<{
               ? { ...product, mrpOverride: displayedMrp }
               : product
           }
-          imageUrl={currentGalleryUrl}
+          imageUrl={currentGalleryUrl?.trim() || product.imageUrl || null}
           imageIndex={activeGalleryIndex}
           imageCount={Math.max(1, productImageCount)}
           mrpOnly={isDealerPortal}

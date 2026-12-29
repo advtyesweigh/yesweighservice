@@ -129,7 +129,9 @@ export default defineConfig(({ mode }) => ({
                 maxEntries: 500,
                 maxAgeSeconds: 60 * 60 * 24 * 30,
               },
-              cacheableResponse: { statuses: [0, 200] },
+              // Status 0 is an opaque <img> response. Caching it poisons later CORS
+              // fetches used by share cards and FastRemoteImage.
+              cacheableResponse: { statuses: [200] },
             },
           },
           {
@@ -141,7 +143,7 @@ export default defineConfig(({ mode }) => ({
                 maxEntries: 200,
                 maxAgeSeconds: 60 * 60 * 24 * 30,
               },
-              cacheableResponse: { statuses: [0, 200] },
+              cacheableResponse: { statuses: [200] },
             },
           },
           {
